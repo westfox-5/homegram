@@ -15,6 +15,8 @@ A small, modular Telegram bot for your home. Add it to your household group chat
 - 🗑 **Waste collection** *(Home Assistant only)*: `/bidoni` lists the next pickups; a reminder with "Fatto" / "Non serve" buttons the evening before.
 - 🔒 **Whitelist** of users and chats.
 
+**New here? The [User guide](#user-guide) explains every feature step by step.**
+
 Commands are grouped by feature: each feature has a main command (`/spesa`, `/tracker`) and sub-commands prefixed with its name (`/spesa_aggiungi`, `/tracker_aggiungi`, …). The old `/lista` and `/spesa <items>` still work as aliases.
 
 The bot's messages are in Italian (all texts live in [`src/homegram/strings.py`](src/homegram/strings.py), so you can translate them).
@@ -42,6 +44,145 @@ The bot's messages are in Italian (all texts live in [`src/homegram/strings.py`]
 | `/bidoni` | Next waste pickups *(Home Assistant, waste_collection_schedule)* |
 
 Arguments in brackets can be left out: the bot then asks for them. For example `/tracker_aggiungi` alone shows the tracked products as buttons (to add another shop to one of them) and waits for the link of a new product, then for its name. The next text message you send in the same chat or topic is the answer; any other command, the ✖️ button or `/annulla` cancel the question, and it expires after 10 minutes.
+
+## User guide
+
+How to use every feature once the bot is running. Messages and buttons are shown as the bot writes them (in Italian). Features marked *(Home Assistant)* exist only when the bot is connected to Home Assistant and the related settings are filled in (see [Configuration](#configuration)); otherwise their commands are not in the menu.
+
+### The basics
+
+**Who can use it.** Only the chats and users in the whitelist (`ALLOWED_CHAT_IDS`, `ALLOWED_USER_IDS`). Everyone else gets *⛔️ Non sei autorizzato a usare questo bot.* — except for `/id`, which works for anyone so you can find the ids during setup.
+
+**Group, topics and private chat.** The bot works in a private chat and in groups. In a group with **forum topics** you can dedicate a topic to a feature (see [Topics](#topics-one-place-per-feature)). Commands work everywhere; notifications only go to the topics you choose.
+
+**Useful commands**
+
+| Command | What it does |
+| --- | --- |
+| `/help` (or `/start`) | Lists every available command. Inside a topic it also says which features are attached to it and what happens there |
+| `/ping` | 🏓 Pong, plus the state of the database and of Home Assistant (*ok* / *non raggiungibile*). The first thing to try when something does not answer |
+| `/id` | Chat, topic and user ids |
+| `/annulla` | Cancels the question the bot is waiting for |
+
+**When a command needs more information, the bot asks.** You can always write everything in one go (`/spesa_aggiungi latte, uova`), but if you leave something out the bot asks for it (*🛒 Cosa aggiungo alla lista?*). Then:
+
+- your **next text message** in the same chat or topic is the answer (only a message from the person who ran the command counts);
+- **✖️ Annulla**, `/annulla` or any other command drops the question; after **10 minutes** it expires (*⌛ Domanda scaduta: rilancia il comando.*);
+- if the bot's privacy mode is still on in BotFather, it can only read **replies** to its own messages: the question then says *↩️ Rispondi a questo messaggio.*
+
+### Topics: one place per feature
+
+In a forum group, attach a feature to a topic by writing in that topic:
+
+```
+/bind spesa
+```
+
+`/bind` alone shows a button for each feature. `/unbind` detaches one (again, with buttons if you do not name it), and `/bindings` lists all the attachments of the chat. A topic can hold several features, and a feature can be attached to several topics: notifications are then sent to each of them. `/bind` only works in groups.
+
+What attaching does depends on the feature:
+
+| Feature | In its topic |
+| --- | --- |
+| `spesa` | **Every message** written there is added to the shopping list |
+| `tracker` | Price and stock notifications arrive here |
+| `pulizie` | Robot vacuum notifications arrive here |
+| `energia` | The evening energy report and the solar surplus alerts arrive here |
+| `bidoni` | The waste collection reminder arrives here |
+| `casa` | The "empty house, something is still on" alert arrives here |
+| `scene` | Nothing is sent: it just marks the topic where you use `/scene` |
+
+**A notification feature that is not attached anywhere sends nothing.** A typical setup: a "🛒 Spesa" topic with `spesa`, a "Tracker" topic with `tracker`, and a "Casa" topic with `pulizie`, `energia`, `bidoni`, `casa` and `scene`.
+
+### 🛒 Shopping list
+
+**Add items**, in any of these ways:
+
+- `/spesa_aggiungi latte, uova, pane` — commas, semicolons or new lines separate the items; bullets and numbers at the start of a line (`-`, `•`, `1.`) are removed, so you can paste a list;
+- `/spesa_aggiungi` alone — the bot asks what to add (`/spesa latte` works too);
+- in a topic attached with `/bind spesa`, **just write** `latte` or a whole list: the bot reacts with 👍 instead of answering, to keep the topic clean.
+
+**See and tick off.** `/spesa` shows the list (*🛒 Lista della spesa (5)*) with one **✅** button per item: tap it when you put the item in the cart. **🔄 Aggiorna** reloads the list, **🧹 Pulisci completati** deletes the ticked items for good. Up to 30 items are shown; the rest are counted (*…e altri 4*).
+
+**The list keeps itself up to date.** The last list message sent in the chat is updated in place whenever someone adds or ticks something, so you do not need to call `/spesa` again.
+
+**Where the list lives.** With `SHOPPING_BACKEND=sqlite` each chat has its own list, stored in the bot's database. With `SHOPPING_BACKEND=homeassistant` the list is the Home Assistant to-do list (`HA_SHOPPING_ENTITY`): the same one in every chat and in the Home Assistant app, so you can also add items by voice or from the phone.
+
+### 📈 Price tracker *(Home Assistant)*
+
+Follows the price and the availability of products on **wisp.store** and **Amazon** (`.it`, `.de`, `.fr`, `.es`). A product can be tracked on several shops, to compare them.
+
+**Track a product**
+
+- `/tracker_aggiungi U7 Pro Wall https://wisp.store/…` — name and link in one go;
+- `/tracker_aggiungi` alone — the bot shows the products you already track as buttons (tap one to add **another shop** to it) and otherwise waits for the link of a new product, then asks its name;
+- to add a second shop to a product, use the same name: `/tracker_aggiungi U7 Pro Wall https://www.amazon.it/dp/…`.
+
+Amazon share links from the app (`amzn.eu/d/…`, `amzn.to`, `a.co`) work too. The bot answers *✅ Ora traccio U7 Pro Wall su wisp.store*. If the price stays empty after a while, the shop may be blocking the requests or the link is not a product page. The same link cannot be tracked twice, and a product has at most one link per shop (delete the old one to replace it).
+
+**See prices.** `/tracker` lists every product with its shops: price, availability (number of pieces, *❌ esaurito* or *❔ n.d.*) and a link to the page. **The best price among the shops that have it in stock is in bold.** Pages are refreshed three times a day (00:00, 08:00, 16:00); `/tracker_aggiorna` refreshes them now and then shows the new prices — use it sparingly, shops limit frequent requests.
+
+**Remove.** In `/tracker`, the **🗑 product · shop** buttons delete a single shop (after a confirmation). `/tracker_rimuovi U7 Pro Wall` (or `/tracker_rimuovi` alone, to pick from buttons) stops tracking the product on all its shops, after a confirmation that says how many scrapers it deletes from Home Assistant.
+
+**Notifications** (topic attached with `/bind tracker`):
+
+- 🔴 / 🟢 the price changed by **at least 1 €** — *wisp.store: 189,00 € → 179,00 € (▼ 10,00 €)*;
+- ✅ back in stock, ❌ sold out (not every piece sold).
+
+Every notification has a **🔕 Silenzia questo prodotto** button. `/tracker_notifiche` shows where the notifications go and lists the products with 🔔 / 🔕: tap one to mute or unmute it.
+
+### 🎬 Scenes *(Home Assistant)*
+
+`/scene` shows a button for each Home Assistant scene or script (the list in `HA_SCENES`, or every scene and every script that needs no input). Tap one to run it: the bot confirms with *▶️ Sera avviata* and the message remembers the last one (*Ultima: 🌆 Sera · Davide alle 19:42*). Scripts start in the background, so the button answers at once even if the script takes minutes.
+
+### ⚡️ Energy *(Home Assistant)*
+
+`/energia` shows, for the sensors that are configured (missing ones are simply left out):
+
+- **now**: solar production, house consumption, battery (charge % and whether it is charging or in use), grid (*prelievo* = buying, *immissione* = selling);
+- **today**: energy produced (with the forecast), consumed, **self-sufficiency** (the share of the consumption not bought from the grid), bought and sold;
+- **tomorrow**: the solar forecast and the time of the peak; above 8 kWh it suggests *Buona giornata per lavatrice e lavastoviglie*.
+
+**Notifications** (topic attached with `/bind energia`):
+
+- **☀️ Surplus solare** — you have been selling more than `ENERGY_SURPLUS_KW` (1 kW) to the grid for 10 minutes: a good moment for the washing machine, the dishwasher or the oven. At most once a day.
+- **🌙 Energia di oggi** at `ENERGY_REPORT_TIME` (21:00): today's totals and tomorrow's forecast.
+
+### 🤖 Robot vacuum *(Home Assistant)*
+
+Notifications only (topic attached with `/bind pulizie`):
+
+- **🤖 Pulizie iniziate** — the robot left the dock, with its battery level. Robots that go back to wash the mop are announced only once per cleaning: the next start counts as new only after 10 minutes at the dock.
+- **🤖 Robot in errore** — stuck or in error for a minute, with the robot's own description of the problem when available.
+- **🧰 Part worn out** — a brush, the filter, the dust bag, the mop or the detergent dropped below `VACUUM_PARTS_THRESHOLD` (10%).
+
+### 🗑 Waste collection *(Home Assistant)*
+
+`/bidoni` lists the pickups of the next 14 days, with *(oggi)* and *(domani)* marked: *Gio 12/11 (domani): 🔵 Plastica, 🟤 Umido*.
+
+**Reminder** (topic attached with `/bind bidoni`): at `WASTE_REMINDER_TIME` (15:30), if something is collected tomorrow — *🗑 Domani: 🔵 PLASTICA + 🟤 UMIDO. Stasera metti fuori la plastica e l'umido.* — with two buttons:
+
+- **✅ Fatto** — you put the bins out;
+- **👌 Non serve** — nothing to put out this time.
+
+The first tap closes the reminder for everyone (*✅ Fatto da Ilenia*), in every topic. If nobody taps, it is repeated at `WASTE_REPEAT_TIME` (20:00) with *⏰ Ricordati di mettere fuori…*.
+
+### 🏠 Empty house *(Home Assistant)*
+
+Needs Home Assistant to know who is at home (people with a phone tracker; `HA_HOME_ZONE` counts them) and the list of devices to check (`HA_HOME_DEVICES`).
+
+When **nobody has been at home for `HOME_EMPTY_MINUTES` (15)**, the bot checks those devices and, if something was left on, writes in the topic attached with `/bind casa`:
+
+> 🏠 **Casa vuota**
+> Siete usciti tutti, ma è rimasto acceso:
+> • AC Soggiorno
+> • TV
+
+with a **⏻** button for each device and **⏻ Spegni tutto**. After a tap the message shows what is still on and who turned off what (*Spento TV · Davide alle 10:32*); when everything is off it says *✅ Tutto spento.* and the buttons go away.
+
+- What counts as on: air conditioners not *off*, a TV or media player that is playing or on (not *off*, *standby* or *idle*), lights and plugs *on*. **Covers** count only when open **after sunset**, and their button closes them.
+- **Nothing is sent** when everything is already off, or during `HOME_QUIET_HOURS` (23:00–07:00): at night phones often drop the Wi-Fi and the house looks empty when it is not. If you leave during those hours, no alert comes later either.
+- The buttons only control the devices in `HA_HOME_DEVICES`, and they still work after you are back.
 
 ## Quick start
 
