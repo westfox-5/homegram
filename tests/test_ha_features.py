@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from homegram.db import ChatSettingsRepo, Database, TopicBindingRepo
-from homegram.features import bidoni, energia, pulizie, scene
+from homegram.features import bidoni, casa, energia, pulizie, scene
 from homegram.integrations.ha_events import HomeAssistantEvents, time_trigger, websocket_url
 from homegram.integrations.homeassistant import HomeAssistantError
 
@@ -273,3 +273,117 @@ def test_scene_buttons() -> None:
     assert labels == ["🌆 Sera", "▶️ Una scena dal nome molt…"]
     assert markup.inline_keyboard[0][0].callback_data == "scn:run:script.sera"
     assert scene.render([]) == (scene.strings.SCENE_EMPTY, None)
+
+
+# --- empty house -------------------------------------------------------------------------
+
+HOME_DEVICES = ("climate.ac", "media_player.tv", "switch.sale", "light.led", "cover.camera")
+
+
+def home_states(**overrides: str) -> dict[str, Any]:
+    values = {
+        "climate.ac": "heat",
+        "media_player.tv": "on",
+        "switch.sale": "off",
+        "light.led": "unavailable",
+        "cover.camera": "open",
+        "sun.sun": "above_horizon",
+    } | overrides
+    return {
+        e: {"state": v, "attributes": {"friendly_name": e.split(".")[1].upper()}}
+        for e, v in values.items()
+    }
+
+
+def test_home_left_on() -> None:
+    devices = casa.left_on(home_states(), HOME_DEVICES)
+    assert [d.entity_id for d in devices] == ["climate.ac", "media_player.tv"]
+    dark = casa.left_on(home_states(**{"sun.sun": "below_horizon"}), HOME_DEVICES)
+    assert [d.entity_id for d in dark][-1] == "cover.camera"  # open covers only after sunset
+    standby = home_states(**{"media_player.tv": "standby", "climate.ac": "off"})
+    assert casa.left_on(standby, HOME_DEVICES) == []
+    assert casa.off_call("climate.ac") == (
+        "climate",
+        "set_hvac_mode",
+        {"entity_id": "climate.ac", "hvac_mode": "off"},
+    )
+    assert casa.off_call("cover.camera")[:2] == ("cover", "close_cover")
+    assert casa.off_call("switch.sale")[:2] == ("homeassistant", "turn_off")
+
+
+def test_home_render_and_quiet_hours() -> None:
+    text, markup = casa.render(casa.left_on(home_states(), HOME_DEVICES))
+    assert "• AC" in text and "• TV" in text
+    assert markup is not None
+    data = [b.callback_data for row in markup.inline_keyboard for b in row]
+    assert data == ["casa:off:climate.ac", "casa:off:media_player.tv", "casa:all"]
+    assert casa.render([]) == (casa.strings.HOME_ALL_OFF, None)
+
+    hours = casa.parse_hours("23:00-07:00")
+    assert casa.in_hours(datetime(2026, 1, 1, 3, 0).time(), hours)
+    assert casa.in_hours(datetime(2026, 1, 1, 23, 30).time(), hours)
+    assert not casa.in_hours(datetime(2026, 1, 1, 12, 0).time(), hours)
+    assert not casa.in_hours(datetime(2026, 1, 1, 3, 0).time(), casa.parse_hours(""))
+
+
+@pytest.fixture
+async def home_ctx(app_ctx: SimpleNamespace) -> SimpleNamespace:
+    ctx = app_ctx.ctx
+    await ctx.bindings.bind(-100, 7, "casa", None)
+    ctx.settings = SimpleNamespace(ha_home_devices=HOME_DEVICES, home_quiet_hours="23:00-07:00")
+    ctx.ha.states = AsyncMock(return_value=home_states())
+    ctx.ha.call_service = AsyncMock()
+    return app_ctx
+
+
+async def test_home_empty_notifies_only_when_needed(home_ctx: SimpleNamespace) -> None:
+    app, ha = home_ctx.app, home_ctx.ctx.ha
+    await casa.on_empty(app, {})  # 19:30, two devices on
+    assert app.bot.send_message.await_count == 1
+    call = app.bot.send_message.call_args
+    assert call.args[0] == -100 and call.kwargs["message_thread_id"] == 7
+    assert "AC" in call.args[1]
+
+    ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 3, 0, tzinfo=UTC1))
+    await casa.on_empty(app, {})  # quiet hours
+    ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 12, 0, tzinfo=UTC1))
+    ha.states = AsyncMock(
+        return_value=home_states(**{"climate.ac": "off", "media_player.tv": "off"})
+    )
+    await casa.on_empty(app, {})  # everything off
+    assert app.bot.send_message.await_count == 1
+
+
+async def test_home_buttons_turn_off(home_ctx: SimpleNamespace) -> None:
+    ctx = home_ctx.ctx
+
+    def press(data: str) -> tuple[SimpleNamespace, Any]:
+        query = MagicMock()
+        query.data = data
+        query.message = MagicMock()
+        query.from_user = SimpleNamespace(first_name="Davide")
+        query.answer = AsyncMock()
+        query.edit_message_text = AsyncMock()
+        context = MagicMock()
+        context.application.bot_data = {"homegram": ctx}
+        return SimpleNamespace(callback_query=query), context
+
+    update, context = press("casa:off:media_player.tv")
+    await casa.on_callback(update, context)
+    ctx.ha.call_service.assert_awaited_once_with(
+        "media_player", "turn_off", {"entity_id": "media_player.tv"}
+    )
+    text = update.callback_query.edit_message_text.call_args.args[0]
+    assert "• AC" in text and "• TV" not in text  # the TV is gone even if HA is still slow
+    assert text.endswith("<i>Spento TV · Davide alle 19:30</i>")
+
+    update, context = press("casa:off:lock.porta")  # not configured: nothing happens
+    await casa.on_callback(update, context)
+    assert ctx.ha.call_service.await_count == 1
+
+    ctx.ha.call_service.reset_mock()
+    update, context = press("casa:all")
+    await casa.on_callback(update, context)
+    assert ctx.ha.call_service.await_count == 2
+    kwargs = update.callback_query.edit_message_text.call_args.kwargs
+    assert kwargs["reply_markup"] is None

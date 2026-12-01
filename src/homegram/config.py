@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     # without input fields.
     ha_scenes: StrList = ()
 
+    # Empty house (/bind casa): when the home zone has nobody for HOME_EMPTY_MINUTES, list the
+    # devices still on (with buttons to turn them off). Empty device list: feature off.
+    ha_home_zone: str = "zone.home"
+    ha_home_devices: StrList = ()
+    home_empty_minutes: int = 15
+    home_quiet_hours: str = "23:00-07:00"  # no notification in this window; empty: always
+
     # Energy (/energia): sensors, all optional (missing ones are left out).
     energy_solar_power: str | None = None  # kW or W, production now
     energy_load_power: str | None = None  # house consumption now
@@ -93,7 +100,9 @@ class Settings(BaseSettings):
             return frozenset({value})
         return value
 
-    @field_validator("ha_vacuum_parts", "ha_waste_sensors", "ha_scenes", mode="before")
+    @field_validator(
+        "ha_vacuum_parts", "ha_waste_sensors", "ha_scenes", "ha_home_devices", mode="before"
+    )
     @classmethod
     def _parse_str_list(cls, value: Any) -> Any:
         if isinstance(value, str):
