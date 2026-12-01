@@ -3,6 +3,7 @@
 from homegram.config import Settings
 from homegram.features import (
     bidoni,
+    casa,
     core,
     energia,
     pulizie,
@@ -22,6 +23,7 @@ FEATURES: list[Feature] = [
     energia.FEATURE,
     pulizie.FEATURE,
     bidoni.FEATURE,
+    casa.FEATURE,
 ]
 
 

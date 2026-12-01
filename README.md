@@ -109,6 +109,10 @@ From now on, every message written in that topic is added to the list (the bot r
 | `VACUUM_PARTS_THRESHOLD` | `10` | Notify when a part drops below this % |
 | `HA_WASTE_SENSORS` | auto | Comma-separated waste_collection_schedule sensors. Empty: all of them |
 | `WASTE_REMINDER_TIME` / `WASTE_REPEAT_TIME` | `15:30` / `20:00` | Reminder the evening before a pickup, and its repetition if nobody answered (empty: no repetition) |
+| `HA_HOME_DEVICES` | — | Comma-separated devices to check when the house is empty (climate, media players, lights, switches, covers); enables the `casa` notifications |
+| `HA_HOME_ZONE` | `zone.home` | Zone whose state is the number of people at home |
+| `HOME_EMPTY_MINUTES` | `15` | Minutes with nobody at home before the check |
+| `HOME_QUIET_HOURS` | `23:00-07:00` | No `casa` notification in this window (phones that drop the Wi-Fi at night look away); empty: always |
 | `ENERGY_SOLAR_POWER`, `ENERGY_LOAD_POWER`, `ENERGY_GRID_POWER`, `ENERGY_BATTERY_POWER`, `ENERGY_BATTERY_SOC` | — | Power sensors (W or kW) and battery %. Grid: > 0 import, < 0 export. Battery: > 0 charging |
 | `ENERGY_SOLAR_TODAY`, `ENERGY_LOAD_TODAY`, `ENERGY_IMPORT_TODAY`, `ENERGY_EXPORT_TODAY` | — | Today's totals (kWh) |
 | `ENERGY_FORECAST_TODAY`, `ENERGY_FORECAST_TOMORROW`, `ENERGY_PEAK_TOMORROW` | — | Solar forecast (e.g. Forecast.Solar): kWh and the time of tomorrow's peak |
@@ -161,7 +165,7 @@ How it works:
 
 ## Notifications from Home Assistant
 
-Some features post Home Assistant events to a topic. Bind each one to the topic where you want it, e.g. `/bind tracker` in a "Tracker" topic and `/bind pulizie`, `/bind energia`, `/bind bidoni` in a "Casa" topic. A feature that is not bound anywhere sends nothing.
+Some features post Home Assistant events to a topic. Bind each one to the topic where you want it, e.g. `/bind tracker` in a "Tracker" topic and `/bind pulizie`, `/bind energia`, `/bind bidoni`, `/bind casa` in a "Casa" topic. A feature that is not bound anywhere sends nothing.
 
 | Feature | Sends |
 | --- | --- |
@@ -169,6 +173,7 @@ Some features post Home Assistant events to a topic. Bind each one to the topic 
 | `pulizie` | The robot vacuum starts cleaning (once, not when it goes back to wash the mop), is stuck or in error for a minute, a part drops below `VACUUM_PARTS_THRESHOLD` |
 | `energia` | Solar surplus (export above `ENERGY_SURPLUS_KW` for 10 minutes, once a day), daily report at `ENERGY_REPORT_TIME` |
 | `bidoni` | At `WASTE_REMINDER_TIME`, if something is collected tomorrow: what to put out, with ✅ Fatto / 👌 Non serve buttons. Repeated at `WASTE_REPEAT_TIME` if nobody tapped them |
+| `casa` | Nobody at home for `HOME_EMPTY_MINUTES`: the `HA_HOME_DEVICES` still on (covers: open after sunset), with a button to turn off each one and ⏻ Spegni tutto. Nothing if everything is off or during `HOME_QUIET_HOURS` |
 | `scene` | Nothing: bind it to the topic where you use `/scene` |
 
 How it works: the bot keeps a connection to the Home Assistant WebSocket API and subscribes to *triggers* (state, numeric state, time of day), the same ones you would use in an automation. Home Assistant evaluates them, including durations and times in its own time zone, and tells the bot when they fire. Events that fire while the bot is offline are lost. If you used Home Assistant automations for the same notifications, turn them off to avoid duplicates.
@@ -210,7 +215,7 @@ src/homegram/
 ├── db/                 # SQLite connection, migrations, repositories
 ├── integrations/       # Home Assistant REST client and WebSocket events
 └── features/           # one module per feature (core, topics, shopping, tracker, scene,
-                        # energia, pulizie, bidoni)
+                        # energia, pulizie, bidoni, casa)
 ```
 
 ### Adding a feature
