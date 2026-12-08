@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     ha_home_devices: StrList = ()
     home_empty_minutes: int = 15
     home_quiet_hours: str = "23:00-07:00"  # no notification in this window; empty: always
+    # In this window, with HA_VACUUM set, also ask whether to start the robot if it has not
+    # cleaned yet today. Empty: never ask.
+    home_vacuum_hours: str = "09:00-19:00"
 
     # Energy (/energia): sensors, all optional (missing ones are left out).
     energy_solar_power: str | None = None  # kW or W, production now

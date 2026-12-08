@@ -110,3 +110,20 @@ async def test_ha_shopping_backend(client: HomeAssistantClient) -> None:
 
     assert await backend.clear_completed(1) is None
     assert clear.called
+
+
+@respx.mock
+async def test_history(client: HomeAssistantClient) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    route = respx.get(url__startswith=f"{BASE}/api/history/period/").mock(
+        return_value=httpx.Response(
+            200, json=[[{"state": "docked"}, {"state": "cleaning"}, {"state": "docked"}]]
+        )
+    )
+    start = datetime(2026, 11, 11, tzinfo=timezone(timedelta(hours=1)))
+    assert await client.history("vacuum.robot", start) == ["docked", "cleaning", "docked"]
+    url = route.calls.last.request.url
+    assert url.raw_path.startswith(b"/api/history/period/2026-11-11T00%3A00%3A00%2B01%3A00?")
+    assert url.params["filter_entity_id"] == "vacuum.robot"
+    assert "minimal_response" in url.params and "no_attributes" in url.params

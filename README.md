@@ -89,7 +89,7 @@ What attaching does depends on the feature:
 | `pulizie` | Robot vacuum notifications arrive here |
 | `energia` | The evening energy report and the solar surplus alerts arrive here |
 | `bidoni` | The waste collection reminder arrives here |
-| `casa` | The "empty house, something is still on" alert arrives here |
+| `casa` | The "empty house, something is still on" alert and the "start the robot?" question arrive here |
 | `scene` | Nothing is sent: it just marks the topic where you use `/scene` |
 
 **A notification feature that is not attached anywhere sends nothing.** A typical setup: a "🛒 Spesa" topic with `spesa`, a "Tracker" topic with `tracker`, and a "Casa" topic with `pulizie`, `energia`, `bidoni`, `casa` and `scene`.
@@ -184,6 +184,19 @@ with a **⏻** button for each device and **⏻ Spegni tutto**. After a tap the 
 - **Nothing is sent** when everything is already off, or during `HOME_QUIET_HOURS` (23:00–07:00): at night phones often drop the Wi-Fi and the house looks empty when it is not. If you leave during those hours, no alert comes later either.
 - The buttons only control the devices in `HA_HOME_DEVICES`, and they still work after you are back.
 
+**Start the robot vacuum.** With `HA_VACUUM` set, the same empty house also brings a second message in the `casa` topic:
+
+> 🤖 **Casa vuota**
+> Oggi il robot non ha ancora pulito. Lo faccio partire?
+
+with **▶️ Avvia** (starts a full cleaning) and **👌 Non serve**. The first tap closes the question for everyone, in every topic (*▶️ Avviato da Davide alle 10:32*). It is asked:
+
+- only during `HOME_VACUUM_HOURS` (09:00–19:00; empty: never);
+- only when the robot is at the dock and has **not cleaned yet today** (any cleaning since midnight, also one started from the robot's app or its own schedule);
+- at most **once a day**, even if you leave again later, and also when nothing was left on.
+
+If the robot is in error when you tap ▶️ Avvia, the bot says so and leaves the question open.
+
 ## Quick start
 
 ### 1. Create the bot
@@ -250,10 +263,11 @@ From now on, every message written in that topic is added to the list (the bot r
 | `VACUUM_PARTS_THRESHOLD` | `10` | Notify when a part drops below this % |
 | `HA_WASTE_SENSORS` | auto | Comma-separated waste_collection_schedule sensors. Empty: all of them |
 | `WASTE_REMINDER_TIME` / `WASTE_REPEAT_TIME` | `15:30` / `20:00` | Reminder the evening before a pickup, and its repetition if nobody answered (empty: no repetition) |
-| `HA_HOME_DEVICES` | — | Comma-separated devices to check when the house is empty (climate, media players, lights, switches, covers); enables the `casa` notifications |
+| `HA_HOME_DEVICES` | — | Comma-separated devices to check when the house is empty (climate, media players, lights, switches, covers); enables the `casa` notifications (`HA_VACUUM` alone enables only the robot question) |
 | `HA_HOME_ZONE` | `zone.home` | Zone whose state is the number of people at home |
 | `HOME_EMPTY_MINUTES` | `15` | Minutes with nobody at home before the check |
 | `HOME_QUIET_HOURS` | `23:00-07:00` | No `casa` notification in this window (phones that drop the Wi-Fi at night look away); empty: always |
+| `HOME_VACUUM_HOURS` | `09:00-19:00` | With `HA_VACUUM`, an empty house in this window asks whether to start the robot, if it has not cleaned yet today; empty: never |
 | `ENERGY_SOLAR_POWER`, `ENERGY_LOAD_POWER`, `ENERGY_GRID_POWER`, `ENERGY_BATTERY_POWER`, `ENERGY_BATTERY_SOC` | — | Power sensors (W or kW) and battery %. Grid: > 0 import, < 0 export. Battery: > 0 charging |
 | `ENERGY_SOLAR_TODAY`, `ENERGY_LOAD_TODAY`, `ENERGY_IMPORT_TODAY`, `ENERGY_EXPORT_TODAY` | — | Today's totals (kWh) |
 | `ENERGY_FORECAST_TODAY`, `ENERGY_FORECAST_TOMORROW`, `ENERGY_PEAK_TOMORROW` | — | Solar forecast (e.g. Forecast.Solar): kWh and the time of tomorrow's peak |
@@ -314,7 +328,7 @@ Some features post Home Assistant events to a topic. Bind each one to the topic 
 | `pulizie` | The robot vacuum starts cleaning (once, not when it goes back to wash the mop), is stuck or in error for a minute, a part drops below `VACUUM_PARTS_THRESHOLD` |
 | `energia` | Solar surplus (export above `ENERGY_SURPLUS_KW` for 10 minutes, once a day), daily report at `ENERGY_REPORT_TIME` |
 | `bidoni` | At `WASTE_REMINDER_TIME`, if something is collected tomorrow: what to put out, with ✅ Fatto / 👌 Non serve buttons. Repeated at `WASTE_REPEAT_TIME` if nobody tapped them |
-| `casa` | Nobody at home for `HOME_EMPTY_MINUTES`: the `HA_HOME_DEVICES` still on (covers: open after sunset), with a button to turn off each one and ⏻ Spegni tutto. Nothing if everything is off or during `HOME_QUIET_HOURS` |
+| `casa` | Nobody at home for `HOME_EMPTY_MINUTES`: the `HA_HOME_DEVICES` still on (covers: open after sunset), with a button to turn off each one and ⏻ Spegni tutto. Nothing if everything is off or during `HOME_QUIET_HOURS`. With `HA_VACUUM`, during `HOME_VACUUM_HOURS`: ▶️ Avvia / 👌 Non serve to start the robot, if it has not cleaned yet today (once a day) |
 | `scene` | Nothing: bind it to the topic where you use `/scene` |
 
 How it works: the bot keeps a connection to the Home Assistant WebSocket API and subscribes to *triggers* (state, numeric state, time of day), the same ones you would use in an automation. Home Assistant evaluates them, including durations and times in its own time zone, and tells the bot when they fire. Events that fire while the bot is offline are lost. If you used Home Assistant automations for the same notifications, turn them off to avoid duplicates.
