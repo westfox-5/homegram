@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -112,6 +113,18 @@ class HomeAssistantClient:
         """Every entity state, by entity id ({"state": ..., "attributes": {...}, ...})."""
         data = await self._request("GET", "/api/states")
         return {item["entity_id"]: item for item in data or []}
+
+    async def history(self, entity_id: str, start: datetime) -> list[str]:
+        """States of `entity_id` from `start` (aware) to now, oldest first.
+
+        The first one is the state the entity had at `start`.
+        """
+        data = await self._request(
+            "GET",
+            f"/api/history/period/{quote(start.isoformat())}",
+            params={"filter_entity_id": entity_id, "minimal_response": "", "no_attributes": ""},
+        )
+        return [str(item.get("state", "")) for series in data or [] for item in series]
 
     async def now(self) -> datetime:
         """Current time in Home Assistant's time zone (aware)."""

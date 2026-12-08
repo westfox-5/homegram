@@ -7,24 +7,32 @@ is already off, or during HOME_QUIET_HOURS (phones that drop the Wi-Fi at night 
 
 Covers count only when open after sunset (``sun.sun`` below the horizon); the button closes
 them.
+
+With HA_VACUUM set, the same trigger also asks, in a message of its own, whether to start the
+robot: only during HOME_VACUUM_HOURS, when it is at the dock and has not cleaned yet today
+(HA history from midnight), and at most once a day. The first answer closes the question in
+every topic.
 """
 
 from __future__ import annotations
 
+import asyncio
 import html
+import json
 import logging
 from dataclasses import dataclass
-from datetime import time
+from datetime import datetime, time
 from typing import Any
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.constants import ParseMode
-from telegram.error import BadRequest
+from telegram.error import BadRequest, TelegramError
 from telegram.ext import Application, CallbackQueryHandler, ContextTypes
 
 from homegram import notify, strings
 from homegram.config import Settings
 from homegram.context import CTX_KEY, AppContext, get_ctx
+from homegram.db.repositories import GLOBAL_CHAT
 from homegram.features.base import Feature
 from homegram.integrations.homeassistant import HomeAssistantClient, HomeAssistantError
 
@@ -35,6 +43,9 @@ CALLBACK_PREFIX = "casa"
 LABEL_LENGTH = 24
 UNKNOWN = ("unavailable", "unknown", "")
 MEDIA_OFF = ("off", "standby", "idle")
+VACUUM_PREFIX = "casav"  # not "casa:": the device buttons own that one
+VACUUM_KEY = "casa.vacuum"
+VACUUM_READY = ("docked", "idle")
 
 
 @dataclass(frozen=True)
@@ -134,14 +145,133 @@ async def on_empty(app: Application, trigger: dict[str, Any]) -> None:
     ctx: AppContext = app.bot_data[CTX_KEY]
     assert ctx.ha is not None
     now = await ctx.ha.now()  # HA's time zone, not the container's
+    # Independent: an error in one does not stop the other.
+    for part in (_notify_left_on, _ask_vacuum):
+        try:
+            await part(app, ctx, now)
+        except Exception:
+            log.exception("Empty house: %s failed", part.__name__)
+
+
+async def _notify_left_on(app: Application, ctx: AppContext, now: datetime) -> None:
+    if not ctx.settings.ha_home_devices:
+        return
     if in_hours(now.time(), parse_hours(ctx.settings.home_quiet_hours)):
         log.info("House empty during the quiet hours: no notification")
         return
+    assert ctx.ha is not None
     devices = await check(ctx.ha, ctx.settings)
     if not devices:
         return
     text, markup = render(devices)
     await notify.to_feature(app.bot, ctx, FEATURE_NAME, text, markup)
+
+
+# --- robot vacuum -------------------------------------------------------------------------
+
+
+def vacuum_markup(day: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    strings.HOME_VACUUM_BTN_START, callback_data=f"{VACUUM_PREFIX}:start:{day}"
+                ),
+                InlineKeyboardButton(
+                    strings.HOME_VACUUM_BTN_SKIP, callback_data=f"{VACUUM_PREFIX}:skip:{day}"
+                ),
+            ]
+        ]
+    )
+
+
+async def _get_question(ctx: AppContext) -> dict[str, Any]:
+    raw = await ctx.chat_settings.get(GLOBAL_CHAT, VACUUM_KEY)
+    return json.loads(raw) if raw else {}
+
+
+async def _set_question(ctx: AppContext, question: dict[str, Any]) -> None:
+    await ctx.chat_settings.set(GLOBAL_CHAT, VACUUM_KEY, json.dumps(question))
+
+
+async def cleaned_since(ha: HomeAssistantClient, vacuum: str, start: datetime) -> bool:
+    return "cleaning" in await ha.history(vacuum, start)
+
+
+async def _ask_vacuum(app: Application, ctx: AppContext, now: datetime) -> None:
+    settings, ha = ctx.settings, ctx.ha
+    assert ha is not None
+    hours = parse_hours(settings.home_vacuum_hours)
+    if not settings.ha_vacuum or hours is None or not in_hours(now.time(), hours):
+        return
+    day = now.date().isoformat()
+    if (await _get_question(ctx)).get("day") == day:
+        return  # already asked today
+    state = str(((await ha.states()).get(settings.ha_vacuum) or {}).get("state", ""))
+    if state not in VACUUM_READY:
+        log.info("House empty, robot %s: not asking to start it", state or "missing")
+        return
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if await cleaned_since(ha, settings.ha_vacuum, midnight):
+        log.info("House empty, the robot already cleaned today: not asking")
+        return
+    sent = await notify.to_feature(
+        app.bot, ctx, FEATURE_NAME, strings.HOME_VACUUM_ASK, vacuum_markup(day)
+    )
+    if sent:
+        messages = [[m.chat_id, m.message_id] for m in sent]
+        await _set_question(ctx, {"day": day, "messages": messages, "done": ""})
+
+
+_vacuum_lock = asyncio.Lock()  # two quick taps must not start the robot twice
+
+
+async def on_vacuum_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    ctx = get_ctx(context)
+    assert ctx.ha is not None
+    _, action, day = [*(query.data or "").split(":", 2), "", ""][:3]
+    who = html.escape(query.from_user.first_name if query.from_user else "")
+    async with _vacuum_lock:
+        question = await _get_question(ctx)
+        if question.get("day") != day or action not in ("start", "skip"):
+            await query.answer(strings.HOME_VACUUM_OLD, show_alert=True)
+            await query.edit_message_reply_markup(None)
+            return
+        if not question.get("done"):
+            if action == "skip":
+                done = strings.HOME_VACUUM_SKIPPED.format(who=who)
+            else:
+                vacuum = ctx.settings.ha_vacuum
+                try:
+                    state = str(((await ctx.ha.states()).get(vacuum) or {}).get("state", ""))
+                    if state in VACUUM_READY:
+                        await ctx.ha.call_service("vacuum", "start", {"entity_id": vacuum})
+                        when = (await ctx.ha.now()).strftime("%H:%M")
+                        done = strings.HOME_VACUUM_STARTED.format(who=who, time=when)
+                    elif state in ("cleaning", "returning"):
+                        done = strings.HOME_VACUUM_BUSY
+                    else:  # error, paused, unavailable: leave the buttons
+                        raise HomeAssistantError(f"robot {state or 'missing'}")
+                except HomeAssistantError as exc:
+                    log.warning("Could not start the robot: %s", exc)
+                    await query.answer(strings.HOME_VACUUM_FAILED, show_alert=True)
+                    return
+            question["done"] = done
+            await _set_question(ctx, question)
+    await query.answer()
+    # Close the question in every topic.
+    text = f"{strings.HOME_VACUUM_ASK}\n\n{question['done']}"
+    for chat_id, message_id in question.get("messages") or []:
+        try:
+            await context.bot.edit_message_text(
+                text, chat_id=chat_id, message_id=message_id, parse_mode=ParseMode.HTML
+            )
+        except TelegramError as exc:  # BadRequest included ("not modified")
+            log.debug("Could not update the robot question %s/%s: %s", chat_id, message_id, exc)
+
+
+# --- device buttons ---------------------------------------------------------------------
 
 
 async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -211,15 +341,16 @@ async def start(app: Application) -> None:
 
 def register(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
+    app.add_handler(CallbackQueryHandler(on_vacuum_callback, pattern=rf"^{VACUUM_PREFIX}:"))
 
 
 def _configured(settings: Settings) -> bool:
-    return bool(settings.ha_home_devices)
+    return bool(settings.ha_home_devices or (settings.ha_vacuum and settings.home_vacuum_hours))
 
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Casa vuota: cosa è rimasto acceso",
+    description="Casa vuota: cosa è rimasto acceso, avvio del robot",
     register=register,
     bindable=True,
     topic_hint=strings.HOME_TOPIC_HINT,

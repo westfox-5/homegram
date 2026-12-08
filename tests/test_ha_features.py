@@ -330,7 +330,12 @@ def test_home_render_and_quiet_hours() -> None:
 async def home_ctx(app_ctx: SimpleNamespace) -> SimpleNamespace:
     ctx = app_ctx.ctx
     await ctx.bindings.bind(-100, 7, "casa", None)
-    ctx.settings = SimpleNamespace(ha_home_devices=HOME_DEVICES, home_quiet_hours="23:00-07:00")
+    ctx.settings = SimpleNamespace(
+        ha_home_devices=HOME_DEVICES,
+        home_quiet_hours="23:00-07:00",
+        ha_vacuum=None,
+        home_vacuum_hours="09:00-19:00",
+    )
     ctx.ha.states = AsyncMock(return_value=home_states())
     ctx.ha.call_service = AsyncMock()
     return app_ctx
@@ -387,3 +392,112 @@ async def test_home_buttons_turn_off(home_ctx: SimpleNamespace) -> None:
     assert ctx.ha.call_service.await_count == 2
     kwargs = update.callback_query.edit_message_text.call_args.kwargs
     assert kwargs["reply_markup"] is None
+
+
+@pytest.fixture
+async def vacuum_ctx(home_ctx: SimpleNamespace) -> SimpleNamespace:
+    ctx = home_ctx.ctx
+    await ctx.bindings.bind(-100, 9, "casa", None)  # two topics
+    ctx.settings.ha_vacuum = "vacuum.robot"
+    ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 12, 0, tzinfo=UTC1))
+    off = {"climate.ac": "off", "media_player.tv": "off", "vacuum.robot": "docked"}
+    ctx.ha.states = AsyncMock(return_value=home_states(**off))
+    ctx.ha.history = AsyncMock(return_value=["unavailable", "docked"])
+    return home_ctx
+
+
+async def test_home_vacuum_question_once_a_day(vacuum_ctx: SimpleNamespace) -> None:
+    app, ha = vacuum_ctx.app, vacuum_ctx.ctx.ha
+    await casa.on_empty(app, {})  # everything off: only the robot question, in both topics
+    assert app.bot.send_message.await_count == 2
+    call = app.bot.send_message.call_args
+    assert call.args[1] == casa.strings.HOME_VACUUM_ASK
+    data = [b.callback_data for b in call.kwargs["reply_markup"].inline_keyboard[0]]
+    assert data == ["casav:start:2026-11-11", "casav:skip:2026-11-11"]
+    start = ha.history.call_args.args
+    assert start == ("vacuum.robot", datetime(2026, 11, 11, 0, 0, tzinfo=UTC1))
+
+    await casa.on_empty(app, {})  # same day: not again
+    assert app.bot.send_message.await_count == 2
+
+
+@pytest.mark.parametrize(
+    ("hour", "robot", "history"),
+    [
+        (12, "docked", ["docked", "cleaning", "returning", "docked"]),  # cleaned today
+        (19, "docked", ["docked"]),  # outside 09-19
+        (8, "docked", ["docked"]),
+        (12, "cleaning", ["docked", "cleaning"]),  # already out
+        (12, "error", ["docked"]),
+    ],
+)
+async def test_home_vacuum_question_skipped(
+    vacuum_ctx: SimpleNamespace, hour: int, robot: str, history: list[str]
+) -> None:
+    app, ha = vacuum_ctx.app, vacuum_ctx.ctx.ha
+    ha.now = AsyncMock(return_value=datetime(2026, 11, 11, hour, 0, tzinfo=UTC1))
+    off = {"climate.ac": "off", "media_player.tv": "off", "vacuum.robot": robot}
+    ha.states = AsyncMock(return_value=home_states(**off))
+    ha.history = AsyncMock(return_value=history)
+    await casa.on_empty(app, {})
+    assert app.bot.send_message.await_count == 0
+
+
+async def test_home_vacuum_question_and_left_on_are_independent(
+    vacuum_ctx: SimpleNamespace,
+) -> None:
+    app, ha = vacuum_ctx.app, vacuum_ctx.ctx.ha
+    ha.states = AsyncMock(return_value=home_states(**{"vacuum.robot": "docked"}))  # AC, TV on
+    ha.history = AsyncMock(side_effect=HomeAssistantError("boom"))
+    await casa.on_empty(app, {})
+    texts = [c.args[1] for c in app.bot.send_message.call_args_list]
+    assert len(texts) == 2 and all("AC" in t for t in texts)  # left-on alert still sent
+
+
+async def test_home_vacuum_buttons(vacuum_ctx: SimpleNamespace) -> None:
+    app, ctx = vacuum_ctx.app, vacuum_ctx.ctx
+    ctx.ha.call_service = AsyncMock()
+    await casa.on_empty(app, {})
+
+    def press(data: str, who: str = "Davide") -> tuple[SimpleNamespace, Any]:
+        query = MagicMock()
+        query.data = data
+        query.from_user = SimpleNamespace(first_name=who)
+        query.answer = AsyncMock()
+        query.edit_message_reply_markup = AsyncMock()
+        context = MagicMock()
+        context.application.bot_data = {"homegram": ctx}
+        context.bot = app.bot
+        return SimpleNamespace(callback_query=query), context
+
+    # The robot is in error when pressed: alert, question still open.
+    states = ctx.ha.states.return_value
+    ctx.ha.states = AsyncMock(return_value=states | {"vacuum.robot": {"state": "error"}})
+    update, context = press("casav:start:2026-11-11")
+    await casa.on_vacuum_callback(update, context)
+    update.callback_query.answer.assert_awaited_once_with(
+        casa.strings.HOME_VACUUM_FAILED, show_alert=True
+    )
+    ctx.ha.call_service.assert_not_awaited()
+
+    ctx.ha.states = AsyncMock(return_value=states)
+    update, context = press("casav:start:2026-11-11")
+    await casa.on_vacuum_callback(update, context)
+    ctx.ha.call_service.assert_awaited_once_with("vacuum", "start", {"entity_id": "vacuum.robot"})
+    edited = [c.kwargs["message_id"] for c in app.bot.edit_message_text.call_args_list]
+    assert edited == [100, 101]  # closed in both topics
+    assert app.bot.edit_message_text.call_args.args[0].endswith(
+        "<i>▶️ Avviato da Davide alle 12:00</i>"
+    )
+
+    update, context = press("casav:skip:2026-11-11", who="Ilenia")  # late tap: no change
+    await casa.on_vacuum_callback(update, context)
+    assert ctx.ha.call_service.await_count == 1
+    assert "Davide" in app.bot.edit_message_text.call_args.args[0]
+
+    update, context = press("casav:start:2026-11-10")  # yesterday's question
+    await casa.on_vacuum_callback(update, context)
+    update.callback_query.answer.assert_awaited_once_with(
+        casa.strings.HOME_VACUUM_OLD, show_alert=True
+    )
+    assert ctx.ha.call_service.await_count == 1
