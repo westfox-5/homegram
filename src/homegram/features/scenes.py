@@ -71,11 +71,25 @@ async def load_scenes(ctx: AppContext) -> list[Scene]:
     states = await ctx.ha.states()
     wanted = list(ctx.settings.ha_scenes)
     if not wanted:
+        warned = False
         for entity_id in sorted(states):
             if entity_id.startswith("scene."):
                 wanted.append(entity_id)
             elif entity_id.startswith("script."):
-                config = await ctx.ha.script_config(entity_id.removeprefix("script."))
+                try:
+                    config = await ctx.ha.script_config(entity_id.removeprefix("script."))
+                except HomeAssistantError as exc:
+                    if not exc.forbidden:
+                        raise
+                    # Not an administrator token: we cannot tell whether the script needs
+                    # input, so it is left out unless it is listed in HA_SCENES.
+                    if not warned:
+                        log.warning(
+                            "Cannot read script definitions (the HA token is not an "
+                            "administrator's): scripts are not listed, set HA_SCENES"
+                        )
+                        warned = True
+                    continue
                 if not (config or {}).get("fields"):
                     wanted.append(entity_id)
     scenes = []

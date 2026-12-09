@@ -127,3 +127,36 @@ async def test_history(client: HomeAssistantClient) -> None:
     assert url.raw_path.startswith(b"/api/history/period/2026-11-11T00%3A00%3A00%2B01%3A00?")
     assert url.params["filter_entity_id"] == "vacuum.robot"
     assert "minimal_response" in url.params and "no_attributes" in url.params
+
+
+@pytest.mark.parametrize("status", [400, 404])
+@respx.mock
+async def test_script_config_not_editable_is_none(client: HomeAssistantClient, status: int) -> None:
+    respx.get(f"{BASE}/api/config/script/config/away").mock(return_value=httpx.Response(status))
+    assert await client.script_config("away") is None
+
+
+@pytest.mark.parametrize("status", [401, 403])
+@respx.mock
+async def test_script_config_non_admin_token_raises_forbidden(
+    client: HomeAssistantClient, status: int
+) -> None:
+    respx.get(f"{BASE}/api/config/script/config/away").mock(return_value=httpx.Response(status))
+    with pytest.raises(HomeAssistantError) as error:
+        await client.script_config("away")
+    assert error.value.forbidden
+
+
+@respx.mock
+async def test_script_config_server_error_raises(client: HomeAssistantClient) -> None:
+    respx.get(f"{BASE}/api/config/script/config/away").mock(return_value=httpx.Response(500))
+    with pytest.raises(HomeAssistantError):
+        await client.script_config("away")
+
+
+@respx.mock
+async def test_script_config_returns_the_config(client: HomeAssistantClient) -> None:
+    respx.get(f"{BASE}/api/config/script/config/away").mock(
+        return_value=httpx.Response(200, json={"fields": {"who": {}}})
+    )
+    assert await client.script_config("away") == {"fields": {"who": {}}}

@@ -197,7 +197,11 @@ class HomeAssistantClient:
     # --- scripts ----------------------------------------------------------------
 
     async def script_config(self, script_id: str) -> dict[str, Any] | None:
-        """Config of a UI script (without the `script.` prefix), or None if not editable."""
+        """Config of a UI script (without the `script.` prefix), or None if not editable.
+
+        Raises `HomeAssistantError` (`forbidden`) when the token does not belong to an
+        administrator: the caller decides what to do without the information.
+        """
         try:
             return await self._request("GET", f"/api/config/script/config/{script_id}")
         except HomeAssistantError as exc:

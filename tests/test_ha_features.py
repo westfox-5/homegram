@@ -276,6 +276,30 @@ def test_scene_buttons() -> None:
     assert scenes.render([]) == (scenes.strings.SCENE_EMPTY, None)
 
 
+async def test_load_scenes_without_admin_token_skips_unverifiable_scripts() -> None:
+    states = {
+        "scene.movie": {"attributes": {"friendly_name": "Movie"}},
+        "script.away": {"attributes": {"friendly_name": "Away"}},
+    }
+    ha = MagicMock()
+    ha.states = AsyncMock(return_value=states)
+    ha.script_config = AsyncMock(side_effect=HomeAssistantError("forbidden", status=403))
+    ctx = SimpleNamespace(ha=ha, settings=SimpleNamespace(ha_scenes=()))
+    assert [s.entity_id for s in await scenes.load_scenes(ctx)] == ["scene.movie"]  # type: ignore[arg-type]
+
+    ctx.settings.ha_scenes = ("script.away",)  # explicit: listed without reading its config
+    assert [s.entity_id for s in await scenes.load_scenes(ctx)] == ["script.away"]  # type: ignore[arg-type]
+
+
+async def test_load_scenes_other_errors_are_raised() -> None:
+    ha = MagicMock()
+    ha.states = AsyncMock(return_value={"script.away": {"attributes": {}}})
+    ha.script_config = AsyncMock(side_effect=HomeAssistantError("boom", status=500))
+    ctx = SimpleNamespace(ha=ha, settings=SimpleNamespace(ha_scenes=()))
+    with pytest.raises(HomeAssistantError):
+        await scenes.load_scenes(ctx)  # type: ignore[arg-type]
+
+
 # --- empty house -------------------------------------------------------------------------
 
 HOME_DEVICES = ("climate.ac", "media_player.tv", "switch.lamp", "light.led", "cover.bedroom")
