@@ -14,13 +14,13 @@ async def test_migrations_are_idempotent(db: Database) -> None:
 
 async def test_topic_bindings(db: Database) -> None:
     repo = TopicBindingRepo(db)
-    assert await repo.bind(-100, 7, "spesa", 1) is True
-    assert await repo.bind(-100, 7, "spesa", 1) is False
-    assert await repo.features_for(-100, 7) == ["spesa"]
+    assert await repo.bind(-100, 7, "shopping", 1) is True
+    assert await repo.bind(-100, 7, "shopping", 1) is False
+    assert await repo.features_for(-100, 7) == ["shopping"]
     assert await repo.features_for(-100, 8) == []
-    assert await repo.for_chat(-100) == [TopicBinding(-100, 7, "spesa")]
-    assert await repo.unbind(-100, 7, "spesa") is True
-    assert await repo.unbind(-100, 7, "spesa") is False
+    assert await repo.for_chat(-100) == [TopicBinding(-100, 7, "shopping")]
+    assert await repo.unbind(-100, 7, "shopping") is True
+    assert await repo.unbind(-100, 7, "shopping") is False
     assert await repo.features_for(-100, 7) == []
 
 
@@ -38,13 +38,13 @@ async def test_chat_settings(db: Database) -> None:
 async def test_state_survives_restart(db_path: Path) -> None:
     first = Database(db_path)
     await first.connect()
-    await TopicBindingRepo(first).bind(-100, 7, "spesa", 1)
+    await TopicBindingRepo(first).bind(-100, 7, "shopping", 1)
     await first.close()
 
     second = Database(db_path)
     await second.connect()
     try:
-        assert await TopicBindingRepo(second).features_for(-100, 7) == ["spesa"]
+        assert await TopicBindingRepo(second).features_for(-100, 7) == ["shopping"]
     finally:
         await second.close()
 
@@ -60,5 +60,5 @@ async def test_topic_names(db: Database) -> None:
     repo = TopicBindingRepo(db)
     assert await repo.topic_name(-100, 598) is None
     await repo.set_topic_name(-100, 598, "Tracker")
-    await repo.set_topic_name(-100, 598, "Tracker prezzi")  # renamed
-    assert await repo.topic_name(-100, 598) == "Tracker prezzi"
+    await repo.set_topic_name(-100, 598, "Price tracker")  # renamed
+    assert await repo.topic_name(-100, 598) == "Price tracker"

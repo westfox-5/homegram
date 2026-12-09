@@ -194,16 +194,7 @@ class HomeAssistantClient:
     async def options_flow_abort(self, flow_id: str) -> None:
         await self._request("DELETE", f"/api/config/config_entries/options/flow/{flow_id}")
 
-    # --- automations ----------------------------------------------------------
-
-    async def automation_config(self, automation_id: str) -> dict[str, Any] | None:
-        """Config of a UI automation, or None if it does not exist."""
-        try:
-            return await self._request("GET", f"/api/config/automation/config/{automation_id}")
-        except HomeAssistantError as exc:
-            if exc.status == 404:
-                return None
-            raise
+    # --- scripts ----------------------------------------------------------------
 
     async def script_config(self, script_id: str) -> dict[str, Any] | None:
         """Config of a UI script (without the `script.` prefix), or None if not editable."""
@@ -213,6 +204,3 @@ class HomeAssistantClient:
             if exc.status in (400, 404):
                 return None
             raise
-
-    async def save_automation_config(self, automation_id: str, config: dict[str, Any]) -> None:
-        await self._request("POST", f"/api/config/automation/config/{automation_id}", json=config)

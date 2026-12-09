@@ -164,7 +164,7 @@ class TrackerService:
         self._events = events
         # Called after products or links change (e.g. to update the notification triggers).
         self._listeners: list[Callable[[], Awaitable[None]]] = []
-        # One refresh at a time (scheduled or /tracker_aggiorna): shops rate-limit requests.
+        # One refresh at a time (scheduled or /tracker_refresh): shops rate-limit requests.
         self._refresh_lock = asyncio.Lock()
 
     @property

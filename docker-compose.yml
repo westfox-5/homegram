@@ -18,7 +18,6 @@ services:
       HA_URL: ${HA_URL:-}
       HA_TOKEN: ${HA_TOKEN:-}
       HA_SHOPPING_ENTITY: ${HA_SHOPPING_ENTITY:-todo.shopping_list}
-      HA_TRACKER_AUTOMATION: ${HA_TRACKER_AUTOMATION:-tracker_notifica}
       HA_SCENES: ${HA_SCENES:-}
       HA_VACUUM: ${HA_VACUUM:-}
       HA_VACUUM_BATTERY: ${HA_VACUUM_BATTERY:-}

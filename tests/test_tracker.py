@@ -56,23 +56,23 @@ def row(
 
 
 ROWS = [
-    row("sensor.u7_wisp_prezzo", "U7 Pro Wall", "wisp.store", "prezzo", "215.28", "e1", WISP_URL),
+    row("sensor.u7_wisp_price", "U7 Pro Wall", "wisp.store", "price", "215.28", "e1", WISP_URL),
     row(
         "sensor.u7_wisp_disp",
         "U7 Pro Wall",
         "wisp.store",
-        "disponibilità",
+        "availability",
         "20",
         "e1",
         WISP_URL,
-        "pz",
+        "pcs",
     ),
-    row("sensor.u7_amz_prezzo", "U7 Pro Wall", "Amazon", "prezzo", "222.0", "e2", AMAZON_URL),
+    row("sensor.u7_amz_price", "U7 Pro Wall", "Amazon", "price", "222.0", "e2", AMAZON_URL),
     row(
         "sensor.u7_amz_disp",
         "U7 Pro Wall",
         "Amazon",
-        "disponibilità",
+        "availability",
         "Disponibilità: solo 4",
         "e2",
         AMAZON_URL,
@@ -131,7 +131,7 @@ def test_in_stock(state: str | None, expected: bool | None) -> None:
 def test_payloads() -> None:
     resource = WISP.resource_data(WISP_URL)
     assert resource["resource"] == WISP_URL and resource["auth"] == {}
-    sensor = WISP.sensors[0].subentry_data("U7 Pro Wall · wisp.store · prezzo")
+    sensor = WISP.sensors[0].subentry_data("U7 Pro Wall · wisp.store · price")
     assert sensor["select"] == 'meta[property="product:price:amount"]'
     assert sensor["additional"]["attribute"] == "content"
     assert sensor["additional"]["unit_of_measurement"] == "EUR"
@@ -158,32 +158,32 @@ def test_best_skips_out_of_stock() -> None:
 
 def test_render_products() -> None:
     text, markup = render_products(group_products(ROWS))
-    assert "<b>215,28 €</b>" in text
-    assert "222,00 €" in text and "solo 4" in text and "20 pz" in text
+    assert "<b>€215.28</b>" in text
+    assert "€222.00" in text and "solo 4" in text and "20 pcs" in text
     assert f'href="{WISP_URL}"' in text
     assert markup is not None
     data = [b.callback_data for r in markup.inline_keyboard for b in r]
     assert "trk:rm:e1" in data and all(len(d.encode()) <= 64 for d in data)
-    assert "00:00, 08:00 e 16:00" in text and "/tracker_aggiorna" in text
+    assert "00:00, 08:00 and 16:00" in text and "/tracker_refresh" in text
 
 
 def test_render_empty() -> None:
     text, markup = render_products([])
-    assert markup is None and "/tracker_aggiungi" in text
+    assert markup is None and "/tracker_add" in text
 
 
 def test_format_price() -> None:
-    assert format_price(1234.5) == "1.234,50 €"
+    assert format_price(1234.5) == "€1,234.50"
     assert format_price(None) == "—"
 
 
 @pytest.mark.parametrize(
     ("text", "name", "url"),
     [
-        ("/tracker_aggiungi U7 Pro Wall https://x.it/a", "U7 Pro Wall", "https://x.it/a"),
-        ("/tracker_aggiungi https://x.it/a U7 Pro Wall", "U7 Pro Wall", "https://x.it/a"),
-        ("/tracker_aggiungi U7 Pro Wall", "U7 Pro Wall", None),
-        ("/tracker_aggiungi", "", None),
+        ("/tracker_add U7 Pro Wall https://x.it/a", "U7 Pro Wall", "https://x.it/a"),
+        ("/tracker_add https://x.it/a U7 Pro Wall", "U7 Pro Wall", "https://x.it/a"),
+        ("/tracker_add U7 Pro Wall", "U7 Pro Wall", None),
+        ("/tracker_add", "", None),
     ],
 )
 def test_split_args(text: str, name: str, url: str | None) -> None:
@@ -230,8 +230,8 @@ def mock_flows(entry_id: str = "new") -> tuple[respx.Route, respx.Route]:
 async def test_add_link_to_existing_product(ha: HomeAssistantClient) -> None:
     wisp_only = ROWS[:2]
     created = [
-        row("sensor.a", "U7 Pro Wall", "Amazon", "prezzo", "222.0", "new", AMAZON_URL),
-        row("sensor.b", "U7 Pro Wall", "Amazon", "disponibilità", "ok", "new", AMAZON_URL),
+        row("sensor.a", "U7 Pro Wall", "Amazon", "price", "222.0", "new", AMAZON_URL),
+        row("sensor.b", "U7 Pro Wall", "Amazon", "availability", "ok", "new", AMAZON_URL),
     ]
     mock_template(wisp_only, wisp_only + created, wisp_only + created)
     flow, sub = mock_flows()
@@ -246,14 +246,14 @@ async def test_add_link_to_existing_product(ha: HomeAssistantClient) -> None:
     assert link.entry_id == "new" and link.price == 222.0
     assert json.loads(flow.calls.last.request.content)["resource"] == AMAZON_URL
     names = [json.loads(c.request.content)["name"] for c in sub.calls]
-    assert names == ["U7 Pro Wall · Amazon · prezzo", "U7 Pro Wall · Amazon · disponibilità"]
+    assert names == ["U7 Pro Wall · Amazon · price", "U7 Pro Wall · Amazon · availability"]
 
 
 @respx.mock
 async def test_add_turns_off_polling(ha: HomeAssistantClient) -> None:
     created = [
-        row("sensor.a", "Switch", "wisp.store", "prezzo", "99.0", "new", WISP_URL),
-        row("sensor.b", "Switch", "wisp.store", "disponibilità", "3", "new", WISP_URL),
+        row("sensor.a", "Switch", "wisp.store", "price", "99.0", "new", WISP_URL),
+        row("sensor.b", "Switch", "wisp.store", "availability", "3", "new", WISP_URL),
     ]
     mock_template([], created, created)
     flow, _ = mock_flows()
@@ -276,7 +276,7 @@ async def test_refresh_updates_one_entity_per_link(ha: HomeAssistantClient) -> N
     )
     assert await TrackerService(ha).refresh() == 2
     assert json.loads(update.calls.last.request.content) == {
-        "entity_id": ["sensor.u7_amz_prezzo", "sensor.u7_wisp_prezzo"]
+        "entity_id": ["sensor.u7_amz_price", "sensor.u7_wisp_price"]
     }
     assert update.calls.last.request.extensions["timeout"]["read"] == REFRESH_TIMEOUT
 
@@ -412,7 +412,7 @@ async def test_remove_link_notifies_listeners(ha: HomeAssistantClient) -> None:
     link = await service.remove_link("e2")
 
     assert link is not None and link.shop == "Amazon" and delete.called
-    assert seen == [["sensor.u7_wisp_disp", "sensor.u7_wisp_prezzo"]]
+    assert seen == [["sensor.u7_wisp_disp", "sensor.u7_wisp_price"]]
 
 
 @respx.mock
@@ -442,8 +442,8 @@ def change(name: str, old: str, new: str, unit: str = "") -> dict[str, Any]:
     }
 
 
-PRICE = "U7 Pro · Amazon · prezzo"
-STOCK = "U7 Pro · wisp.store · disponibilità"
+PRICE = "U7 Pro · Amazon · price"
+STOCK = "U7 Pro · wisp.store · availability"
 
 
 @pytest.mark.parametrize(
@@ -451,8 +451,8 @@ STOCK = "U7 Pro · wisp.store · disponibilità"
     [
         ("199.99", "199.98", None),
         ("199.99", "199.00", None),
-        ("199.99", "198.99", "🟢 <b>U7 Pro</b>\nAmazon: 199,99 € → 198,99 € (▼ 1,00 €)"),
-        ("91.65", "99.51", "🔴 <b>U7 Pro</b>\nAmazon: 91,65 € → 99,51 € (▲ 7,86 €)"),
+        ("199.99", "198.99", "🟢 <b>U7 Pro</b>\nAmazon: €199.99 → €198.99 (▼ €1.00)"),
+        ("91.65", "99.51", "🔴 <b>U7 Pro</b>\nAmazon: €91.65 → €99.51 (▲ €7.86)"),
         ("abc", "190", None),
         ("unavailable", "150", None),
     ],
@@ -463,18 +463,17 @@ def test_price_alerts(old: str, new: str, expected: str | None) -> None:
 
 
 def test_stock_alerts_and_mute() -> None:
-    back = alert_for(change(STOCK, "0", "3", "pz"), set(), "https://wisp.store/x")
+    back = alert_for(change(STOCK, "0", "3", "pcs"), set(), "https://wisp.store/x")
     assert back is not None
     assert back.text == (
-        '✅ <b>U7 Pro</b>\nDi nuovo disponibile su <a href="https://wisp.store/x">wisp.store</a>'
-        " (3 pz)"
+        '✅ <b>U7 Pro</b>\nBack in stock on <a href="https://wisp.store/x">wisp.store</a> (3 pcs)'
     )
     out = alert_for(
-        change("P · Amazon · disponibilità", "Disponibilità immediata", "Non disponibile"), set()
+        change("P · Amazon · availability", "Disponibilità immediata", "Non disponibile"), set()
     )
     assert out is not None and out.text.startswith("❌ <b>P</b>")
-    assert alert_for(change(STOCK, "5", "4", "pz"), set()) is None  # pieces sold: no alert
-    assert alert_for(change(STOCK, "0", "3", "pz"), {"U7 Pro"}) is None  # muted
+    assert alert_for(change(STOCK, "5", "4", "pcs"), set()) is None  # pieces sold: no alert
+    assert alert_for(change(STOCK, "0", "3", "pcs"), {"U7 Pro"}) is None  # muted
     assert alert_for(change("Not a tracker sensor", "1", "100"), set()) is None
 
 
@@ -484,7 +483,7 @@ def test_render_notifications() -> None:
     labels = [b.text for row in markup.inline_keyboard for b in row]
     assert labels[:2] == ["🔔 A", "🔕 B"]
     text, _ = render_notifications([], set(), ["topic 7"])
-    assert "Arrivano qui: topic 7" in text
+    assert "They arrive here: topic 7" in text
 
 
 # --- short links ---------------------------------------------------------------------

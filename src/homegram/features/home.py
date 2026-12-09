@@ -1,4 +1,4 @@
-"""Empty house: what was left on, posted to the topics bound with ``/bind casa``.
+"""Empty house: what was left on, posted to the topics bound with ``/bind home``.
 
 When the home zone (HA_HOME_ZONE, ``zone.home``: the number of people at home) has been at 0
 for HOME_EMPTY_MINUTES, the bot checks HA_HOME_DEVICES and lists the ones still on, with a
@@ -8,7 +8,7 @@ is already off, or during HOME_QUIET_HOURS (phones that drop the Wi-Fi at night 
 Covers count only when open after sunset (``sun.sun`` below the horizon); the button closes
 them.
 
-With HA_HOME_SCENE set (e.g. ``script.esco``), the left-on list is replaced by a question:
+With HA_HOME_SCENE set (e.g. ``script.away``), the left-on list is replaced by a question:
 "you left without the scene, shall I run it?", skipped when the scene already ran in the last
 hour (people run it as they leave). A tap runs it only if the house is still empty.
 
@@ -42,16 +42,16 @@ from homegram.integrations.homeassistant import HomeAssistantClient, HomeAssista
 
 log = logging.getLogger(__name__)
 
-FEATURE_NAME = "casa"
-CALLBACK_PREFIX = "casa"
+FEATURE_NAME = "home"
+CALLBACK_PREFIX = "home"
 LABEL_LENGTH = 24
 UNKNOWN = ("unavailable", "unknown", "")
 MEDIA_OFF = ("off", "standby", "idle")
-VACUUM_PREFIX = "casav"  # not "casa:": the device buttons own that one
-VACUUM_KEY = "casa.vacuum"
+VACUUM_PREFIX = "homev"  # not "home:": the device buttons own that one
+VACUUM_KEY = "home.vacuum"
 VACUUM_READY = ("docked", "idle")
-SCENE_PREFIX = "casas"
-SCENE_KEY = "casa.scene"
+SCENE_PREFIX = "homes"
+SCENE_KEY = "home.scene"
 SCENE_RECENT = timedelta(hours=1)  # the scene run this recently counts as "done on the way out"
 
 
@@ -465,7 +465,7 @@ async def start(app: Application) -> None:
     async def empty(trigger: dict[str, Any]) -> None:
         await on_empty(app, trigger)
 
-    await ctx.events.subscribe("casa.empty", trigger, empty)
+    await ctx.events.subscribe("home.empty", trigger, empty)
 
 
 def register(app: Application) -> None:
@@ -484,7 +484,7 @@ def _configured(settings: Settings) -> bool:
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Casa vuota: cosa è rimasto acceso, avvio del robot",
+    description="Empty house: what was left on, starting the robot",
     register=register,
     bindable=True,
     topic_hint=strings.HOME_TOPIC_HINT,

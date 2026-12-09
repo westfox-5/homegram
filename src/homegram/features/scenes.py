@@ -1,4 +1,4 @@
-"""Scenes: /scene shows a button for each Home Assistant scene or script and runs it.
+"""Scenes: /scenes shows a button for each Home Assistant scene or script and runs it.
 
 The list is HA_SCENES, or else every `scene.*` plus every script without input fields
 (scripts with fields, like a notification helper, need data and are not scenes).
@@ -22,7 +22,7 @@ from homegram.integrations.homeassistant import HomeAssistantError
 
 log = logging.getLogger(__name__)
 
-FEATURE_NAME = "scene"
+FEATURE_NAME = "scenes"
 CALLBACK_PREFIX = "scn"
 LABEL_LENGTH = 24
 
@@ -103,7 +103,7 @@ def render(scenes: list[Scene], last: str = "") -> tuple[str, InlineKeyboardMark
     return text, InlineKeyboardMarkup(rows)
 
 
-async def scene_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def scenes_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     ctx = get_ctx(context)
     try:
         scenes = await load_scenes(ctx)
@@ -153,15 +153,15 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 def register(app: Application) -> None:
-    app.add_handler(CommandHandler("scene", scene_command))
+    app.add_handler(CommandHandler("scenes", scenes_command))
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
 
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Scene e script di Home Assistant",
+    description="Home Assistant scenes and scripts",
     register=register,
-    commands=[("scene", "lancia una scena (Esco, Entro, Sera, …)")],
+    commands=[("scenes", "run a scene (Away, Home, Evening, …)")],
     bindable=True,
     topic_hint=strings.SCENE_TOPIC_HINT,
     requires_homeassistant=True,

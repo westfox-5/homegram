@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from homegram.db import ChatSettingsRepo, Database, TopicBindingRepo
-from homegram.features import bidoni, casa, energia, pulizie, scene
+from homegram.features import energy, home, scenes, vacuum, waste
 from homegram.integrations.ha_events import HomeAssistantEvents, time_trigger, websocket_url
 from homegram.integrations.homeassistant import HomeAssistantError
 
@@ -149,16 +149,16 @@ def test_energy_render() -> None:
         "s.fc": st("9.5", "kWh"),
         "s.peak": st("2026-11-12T11:00:00+00:00"),
     }
-    e = energia.read(sensors, states, NOW)
-    text = energia.render_now(e)
-    assert "☀️ Fotovoltaico: 1,53 kW" in text
-    assert "🔋 Batteria: 80% · in uso 0,50 kW" in text
-    assert "🔌 Rete: immissione 1,20 kW" in text
-    assert "🏠 Consumati 10,0 kWh · autosufficienza 75%" in text
-    assert "🔌 Prelevati 2,5 kWh" in text
-    assert "previsti 9,5 kWh, picco alle 12:00." in text  # HA's time zone
-    assert "lavatrice" in text  # good day tomorrow
-    assert energia.render_report(energia.Energy()) is None
+    e = energy.read(sensors, states, NOW)
+    text = energy.render_now(e)
+    assert "☀️ Solar: 1.53 kW" in text
+    assert "🔋 Battery: 80% · in use 0.50 kW" in text
+    assert "🔌 Grid: exporting 1.20 kW" in text
+    assert "🏠 Consumed 10.0 kWh · self-sufficiency 75%" in text
+    assert "🔌 Imported 2.5 kWh" in text
+    assert "forecast 9.5 kWh, peak at 12:00." in text  # HA's time zone
+    assert "washing machine" in text  # good day tomorrow
+    assert energy.render_report(energy.Energy()) is None
 
 
 # --- waste -------------------------------------------------------------------------------
@@ -172,22 +172,23 @@ WASTE_STATES = {
 
 
 def test_waste_schedule_and_texts() -> None:
-    schedule = bidoni.pickups(WASTE_STATES, ["sensor.vpl", "sensor.umido", "sensor.carta"])
+    schedule = waste.pickups(WASTE_STATES, ["sensor.vpl", "sensor.umido", "sensor.carta"])
     today = date(2026, 11, 11)
     tomorrow = schedule[date(2026, 11, 12)]
-    assert [w.label for w in tomorrow] == ["🔵 Plastica", "🟤 Umido"]
-    text = bidoni.render_upcoming(today, schedule)
-    assert "<b>Gio 12/11 (domani)</b>: 🔵 Plastica, 🟤 Umido" in text
-    assert "30/12" not in text  # beyond 14 days
-    assert bidoni.reminder_text(tomorrow) == (
-        "🗑 <b>Domani: 🔵 PLASTICA + 🟤 UMIDO</b>\nStasera metti fuori la plastica e l'umido."
+    assert [w.label for w in tomorrow] == ["🔵 Plastic", "🟤 Organic"]
+    text = waste.render_upcoming(today, schedule)
+    assert "<b>Thu 12 Nov (tomorrow)</b>: 🔵 Plastic, 🟤 Organic" in text
+    assert "30 Dec" not in text  # beyond 14 days
+    assert waste.reminder_text(tomorrow) == (
+        "🗑 <b>Tomorrow: 🔵 PLASTIC + 🟤 ORGANIC</b>\n"
+        "Tonight put out the plastic and the organic waste."
     )
 
 
 @pytest.fixture
 async def app_ctx(db: Database) -> SimpleNamespace:
     bindings = TopicBindingRepo(db)
-    await bindings.bind(-100, 5, "bidoni", None)
+    await bindings.bind(-100, 5, "waste", None)
     ha = MagicMock()
     ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 19, 30, tzinfo=UTC1))
     ha.states = AsyncMock(return_value=WASTE_STATES)
@@ -214,30 +215,30 @@ UTC1 = timezone(timedelta(hours=1))
 
 async def test_waste_reminder_flow(app_ctx: SimpleNamespace) -> None:
     app, bot = app_ctx.app, app_ctx.app.bot
-    await bidoni.send_reminder(app, again=False)
+    await waste.send_reminder(app, again=False)
     assert bot.send_message.await_count == 1
     call = bot.send_message.call_args
     assert call.args[0] == -100 and call.kwargs["message_thread_id"] == 5
-    assert "PLASTICA" in call.args[1]
+    assert "PLASTIC" in call.args[1]
 
-    await bidoni.send_reminder(app, again=False)  # same evening: not twice
-    await bidoni.send_reminder(app, again=True)  # nobody answered: repeated
+    await waste.send_reminder(app, again=False)  # same evening: not twice
+    await waste.send_reminder(app, again=True)  # nobody answered: repeated
     assert bot.send_message.await_count == 2
     assert bot.send_message.call_args.args[1].startswith("⏰")
 
     query = MagicMock()
-    query.data = "bid:done:2026-11-12"
+    query.data = "waste:done:2026-11-12"
     query.from_user = SimpleNamespace(first_name="Ilenia")
     query.answer = AsyncMock()
     context = MagicMock()
     context.application.bot_data = {"homegram": app_ctx.ctx}
     context.bot = bot
-    await bidoni.on_callback(SimpleNamespace(callback_query=query), context)
+    await waste.on_callback(SimpleNamespace(callback_query=query), context)
     edited = [c.kwargs["message_id"] for c in bot.edit_message_text.call_args_list]
     assert edited == [100, 101]  # both reminders updated
-    assert bot.edit_message_text.call_args.args[0].endswith("✅ Fatto da Ilenia")
+    assert bot.edit_message_text.call_args.args[0].endswith("✅ Done by Ilenia")
 
-    await bidoni.send_reminder(app, again=True)  # done: no more reminders
+    await waste.send_reminder(app, again=True)  # done: no more reminders
     assert bot.send_message.await_count == 2
 
 
@@ -245,48 +246,48 @@ async def test_waste_reminder_flow(app_ctx: SimpleNamespace) -> None:
 
 
 def test_vacuum_part_name() -> None:
-    assert pulizie.part_name("DEEBOT X11 Durata filtro", "DEEBOT X11") == "Durata filtro"
-    assert pulizie.part_name("Filtro", "") == "Filtro"
+    assert vacuum.part_name("DEEBOT X11 Durata filtro", "DEEBOT X11") == "Durata filtro"
+    assert vacuum.part_name("Filtro", "") == "Filtro"
 
 
 async def test_vacuum_started_once_until_docked(app_ctx: SimpleNamespace) -> None:
-    await app_ctx.ctx.bindings.bind(-100, 9, "pulizie", None)
+    await app_ctx.ctx.bindings.bind(-100, 9, "vacuum", None)
     app_ctx.ctx.ha.states = AsyncMock(return_value={"sensor.batt": st("80", "%")})
-    watcher = pulizie.Watcher(app_ctx.app, pulizie.Robot("vacuum.r", battery="sensor.batt"))
+    watcher = vacuum.Watcher(app_ctx.app, vacuum.Robot("vacuum.r", battery="sensor.batt"))
     await watcher.on_started({})
     await watcher.on_started({})  # back from washing the mop
     assert app_ctx.app.bot.send_message.await_count == 1
-    assert "batteria 80%" in app_ctx.app.bot.send_message.call_args.args[1]
+    assert "battery 80%" in app_ctx.app.bot.send_message.call_args.args[1]
     await watcher.on_docked({})
     await watcher.on_started({})
     assert app_ctx.app.bot.send_message.await_count == 2
 
 
 def test_scene_buttons() -> None:
-    scenes = [
-        scene.Scene("script.sera", "Sera", "mdi:weather-sunset-down"),
-        scene.Scene("scene.x", "Una scena dal nome molto molto lungo"),
+    items = [
+        scenes.Scene("script.evening", "Evening", "mdi:weather-sunset-down"),
+        scenes.Scene("scene.x", "A scene with a very long name"),
     ]
-    _, markup = scene.render(scenes)
+    _, markup = scenes.render(items)
     assert markup is not None
     labels = [b.text for row in markup.inline_keyboard for b in row]
-    assert labels == ["🌆 Sera", "▶️ Una scena dal nome molt…"]
-    assert markup.inline_keyboard[0][0].callback_data == "scn:run:script.sera"
-    assert scene.render([]) == (scene.strings.SCENE_EMPTY, None)
+    assert labels == ["🌆 Evening", "▶️ A scene with a very lon…"]
+    assert markup.inline_keyboard[0][0].callback_data == "scn:run:script.evening"
+    assert scenes.render([]) == (scenes.strings.SCENE_EMPTY, None)
 
 
 # --- empty house -------------------------------------------------------------------------
 
-HOME_DEVICES = ("climate.ac", "media_player.tv", "switch.sale", "light.led", "cover.camera")
+HOME_DEVICES = ("climate.ac", "media_player.tv", "switch.lamp", "light.led", "cover.bedroom")
 
 
 def home_states(**overrides: str) -> dict[str, Any]:
     values = {
         "climate.ac": "heat",
         "media_player.tv": "on",
-        "switch.sale": "off",
+        "switch.lamp": "off",
         "light.led": "unavailable",
-        "cover.camera": "open",
+        "cover.bedroom": "open",
         "sun.sun": "above_horizon",
     } | overrides
     return {
@@ -296,40 +297,40 @@ def home_states(**overrides: str) -> dict[str, Any]:
 
 
 def test_home_left_on() -> None:
-    devices = casa.left_on(home_states(), HOME_DEVICES)
+    devices = home.left_on(home_states(), HOME_DEVICES)
     assert [d.entity_id for d in devices] == ["climate.ac", "media_player.tv"]
-    dark = casa.left_on(home_states(**{"sun.sun": "below_horizon"}), HOME_DEVICES)
-    assert [d.entity_id for d in dark][-1] == "cover.camera"  # open covers only after sunset
+    dark = home.left_on(home_states(**{"sun.sun": "below_horizon"}), HOME_DEVICES)
+    assert [d.entity_id for d in dark][-1] == "cover.bedroom"  # open covers only after sunset
     standby = home_states(**{"media_player.tv": "standby", "climate.ac": "off"})
-    assert casa.left_on(standby, HOME_DEVICES) == []
-    assert casa.off_call("climate.ac") == (
+    assert home.left_on(standby, HOME_DEVICES) == []
+    assert home.off_call("climate.ac") == (
         "climate",
         "set_hvac_mode",
         {"entity_id": "climate.ac", "hvac_mode": "off"},
     )
-    assert casa.off_call("cover.camera")[:2] == ("cover", "close_cover")
-    assert casa.off_call("switch.sale")[:2] == ("homeassistant", "turn_off")
+    assert home.off_call("cover.bedroom")[:2] == ("cover", "close_cover")
+    assert home.off_call("switch.lamp")[:2] == ("homeassistant", "turn_off")
 
 
 def test_home_render_and_quiet_hours() -> None:
-    text, markup = casa.render(casa.left_on(home_states(), HOME_DEVICES))
+    text, markup = home.render(home.left_on(home_states(), HOME_DEVICES))
     assert "• AC" in text and "• TV" in text
     assert markup is not None
     data = [b.callback_data for row in markup.inline_keyboard for b in row]
-    assert data == ["casa:off:climate.ac", "casa:off:media_player.tv", "casa:all"]
-    assert casa.render([]) == (casa.strings.HOME_ALL_OFF, None)
+    assert data == ["home:off:climate.ac", "home:off:media_player.tv", "home:all"]
+    assert home.render([]) == (home.strings.HOME_ALL_OFF, None)
 
-    hours = casa.parse_hours("23:00-07:00")
-    assert casa.in_hours(datetime(2026, 1, 1, 3, 0).time(), hours)
-    assert casa.in_hours(datetime(2026, 1, 1, 23, 30).time(), hours)
-    assert not casa.in_hours(datetime(2026, 1, 1, 12, 0).time(), hours)
-    assert not casa.in_hours(datetime(2026, 1, 1, 3, 0).time(), casa.parse_hours(""))
+    hours = home.parse_hours("23:00-07:00")
+    assert home.in_hours(datetime(2026, 1, 1, 3, 0).time(), hours)
+    assert home.in_hours(datetime(2026, 1, 1, 23, 30).time(), hours)
+    assert not home.in_hours(datetime(2026, 1, 1, 12, 0).time(), hours)
+    assert not home.in_hours(datetime(2026, 1, 1, 3, 0).time(), home.parse_hours(""))
 
 
 @pytest.fixture
 async def home_ctx(app_ctx: SimpleNamespace) -> SimpleNamespace:
     ctx = app_ctx.ctx
-    await ctx.bindings.bind(-100, 7, "casa", None)
+    await ctx.bindings.bind(-100, 7, "home", None)
     ctx.settings = SimpleNamespace(
         ha_home_devices=HOME_DEVICES,
         home_quiet_hours="23:00-07:00",
@@ -345,19 +346,19 @@ async def home_ctx(app_ctx: SimpleNamespace) -> SimpleNamespace:
 
 async def test_home_empty_notifies_only_when_needed(home_ctx: SimpleNamespace) -> None:
     app, ha = home_ctx.app, home_ctx.ctx.ha
-    await casa.on_empty(app, {})  # 19:30, two devices on
+    await home.on_empty(app, {})  # 19:30, two devices on
     assert app.bot.send_message.await_count == 1
     call = app.bot.send_message.call_args
     assert call.args[0] == -100 and call.kwargs["message_thread_id"] == 7
     assert "AC" in call.args[1]
 
     ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 3, 0, tzinfo=UTC1))
-    await casa.on_empty(app, {})  # quiet hours
+    await home.on_empty(app, {})  # quiet hours
     ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 12, 0, tzinfo=UTC1))
     ha.states = AsyncMock(
         return_value=home_states(**{"climate.ac": "off", "media_player.tv": "off"})
     )
-    await casa.on_empty(app, {})  # everything off
+    await home.on_empty(app, {})  # everything off
     assert app.bot.send_message.await_count == 1
 
 
@@ -375,22 +376,22 @@ async def test_home_buttons_turn_off(home_ctx: SimpleNamespace) -> None:
         context.application.bot_data = {"homegram": ctx}
         return SimpleNamespace(callback_query=query), context
 
-    update, context = press("casa:off:media_player.tv")
-    await casa.on_callback(update, context)
+    update, context = press("home:off:media_player.tv")
+    await home.on_callback(update, context)
     ctx.ha.call_service.assert_awaited_once_with(
         "media_player", "turn_off", {"entity_id": "media_player.tv"}
     )
     text = update.callback_query.edit_message_text.call_args.args[0]
     assert "• AC" in text and "• TV" not in text  # the TV is gone even if HA is still slow
-    assert text.endswith("<i>Spento TV · Davide alle 19:30</i>")
+    assert text.endswith("<i>Turned off TV · Davide at 19:30</i>")
 
-    update, context = press("casa:off:lock.porta")  # not configured: nothing happens
-    await casa.on_callback(update, context)
+    update, context = press("home:off:lock.door")  # not configured: nothing happens
+    await home.on_callback(update, context)
     assert ctx.ha.call_service.await_count == 1
 
     ctx.ha.call_service.reset_mock()
-    update, context = press("casa:all")
-    await casa.on_callback(update, context)
+    update, context = press("home:all")
+    await home.on_callback(update, context)
     assert ctx.ha.call_service.await_count == 2
     kwargs = update.callback_query.edit_message_text.call_args.kwargs
     assert kwargs["reply_markup"] is None
@@ -399,7 +400,7 @@ async def test_home_buttons_turn_off(home_ctx: SimpleNamespace) -> None:
 @pytest.fixture
 async def vacuum_ctx(home_ctx: SimpleNamespace) -> SimpleNamespace:
     ctx = home_ctx.ctx
-    await ctx.bindings.bind(-100, 9, "casa", None)  # two topics
+    await ctx.bindings.bind(-100, 9, "home", None)  # two topics
     ctx.settings.ha_vacuum = "vacuum.robot"
     ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 12, 0, tzinfo=UTC1))
     off = {"climate.ac": "off", "media_player.tv": "off", "vacuum.robot": "docked"}
@@ -410,16 +411,16 @@ async def vacuum_ctx(home_ctx: SimpleNamespace) -> SimpleNamespace:
 
 async def test_home_vacuum_question_once_a_day(vacuum_ctx: SimpleNamespace) -> None:
     app, ha = vacuum_ctx.app, vacuum_ctx.ctx.ha
-    await casa.on_empty(app, {})  # everything off: only the robot question, in both topics
+    await home.on_empty(app, {})  # everything off: only the robot question, in both topics
     assert app.bot.send_message.await_count == 2
     call = app.bot.send_message.call_args
-    assert call.args[1] == casa.strings.HOME_VACUUM_ASK
+    assert call.args[1] == home.strings.HOME_VACUUM_ASK
     data = [b.callback_data for b in call.kwargs["reply_markup"].inline_keyboard[0]]
-    assert data == ["casav:start:2026-11-11", "casav:skip:2026-11-11"]
+    assert data == ["homev:start:2026-11-11", "homev:skip:2026-11-11"]
     start = ha.history.call_args.args
     assert start == ("vacuum.robot", datetime(2026, 11, 11, 0, 0, tzinfo=UTC1))
 
-    await casa.on_empty(app, {})  # same day: not again
+    await home.on_empty(app, {})  # same day: not again
     assert app.bot.send_message.await_count == 2
 
 
@@ -441,7 +442,7 @@ async def test_home_vacuum_question_skipped(
     off = {"climate.ac": "off", "media_player.tv": "off", "vacuum.robot": robot}
     ha.states = AsyncMock(return_value=home_states(**off))
     ha.history = AsyncMock(return_value=history)
-    await casa.on_empty(app, {})
+    await home.on_empty(app, {})
     assert app.bot.send_message.await_count == 0
 
 
@@ -451,7 +452,7 @@ async def test_home_vacuum_question_and_left_on_are_independent(
     app, ha = vacuum_ctx.app, vacuum_ctx.ctx.ha
     ha.states = AsyncMock(return_value=home_states(**{"vacuum.robot": "docked"}))  # AC, TV on
     ha.history = AsyncMock(side_effect=HomeAssistantError("boom"))
-    await casa.on_empty(app, {})
+    await home.on_empty(app, {})
     texts = [c.args[1] for c in app.bot.send_message.call_args_list]
     assert len(texts) == 2 and all("AC" in t for t in texts)  # left-on alert still sent
 
@@ -459,7 +460,7 @@ async def test_home_vacuum_question_and_left_on_are_independent(
 async def test_home_vacuum_buttons(vacuum_ctx: SimpleNamespace) -> None:
     app, ctx = vacuum_ctx.app, vacuum_ctx.ctx
     ctx.ha.call_service = AsyncMock()
-    await casa.on_empty(app, {})
+    await home.on_empty(app, {})
 
     def press(data: str, who: str = "Davide") -> tuple[SimpleNamespace, Any]:
         query = MagicMock()
@@ -475,46 +476,46 @@ async def test_home_vacuum_buttons(vacuum_ctx: SimpleNamespace) -> None:
     # The robot is in error when pressed: alert, question still open.
     states = ctx.ha.states.return_value
     ctx.ha.states = AsyncMock(return_value=states | {"vacuum.robot": {"state": "error"}})
-    update, context = press("casav:start:2026-11-11")
-    await casa.on_vacuum_callback(update, context)
+    update, context = press("homev:start:2026-11-11")
+    await home.on_vacuum_callback(update, context)
     update.callback_query.answer.assert_awaited_once_with(
-        casa.strings.HOME_VACUUM_FAILED, show_alert=True
+        home.strings.HOME_VACUUM_FAILED, show_alert=True
     )
     ctx.ha.call_service.assert_not_awaited()
 
     ctx.ha.states = AsyncMock(return_value=states)
-    update, context = press("casav:start:2026-11-11")
-    await casa.on_vacuum_callback(update, context)
+    update, context = press("homev:start:2026-11-11")
+    await home.on_vacuum_callback(update, context)
     ctx.ha.call_service.assert_awaited_once_with("vacuum", "start", {"entity_id": "vacuum.robot"})
     edited = [c.kwargs["message_id"] for c in app.bot.edit_message_text.call_args_list]
     assert edited == [100, 101]  # closed in both topics
     assert app.bot.edit_message_text.call_args.args[0].endswith(
-        "<i>▶️ Avviato da Davide alle 12:00</i>"
+        "<i>▶️ Started by Davide at 12:00</i>"
     )
 
-    update, context = press("casav:skip:2026-11-11", who="Ilenia")  # late tap: no change
-    await casa.on_vacuum_callback(update, context)
+    update, context = press("homev:skip:2026-11-11", who="Ilenia")  # late tap: no change
+    await home.on_vacuum_callback(update, context)
     assert ctx.ha.call_service.await_count == 1
     assert "Davide" in app.bot.edit_message_text.call_args.args[0]
 
-    update, context = press("casav:start:2026-11-10")  # yesterday's question
-    await casa.on_vacuum_callback(update, context)
+    update, context = press("homev:start:2026-11-10")  # yesterday's question
+    await home.on_vacuum_callback(update, context)
     update.callback_query.answer.assert_awaited_once_with(
-        casa.strings.HOME_VACUUM_OLD, show_alert=True
+        home.strings.HOME_VACUUM_OLD, show_alert=True
     )
     assert ctx.ha.call_service.await_count == 1
 
 
 def scene_state(last: str | None, state: str = "off") -> dict[str, Any]:
-    attributes = {"friendly_name": "Esco", "last_triggered": last}
+    attributes = {"friendly_name": "Away", "last_triggered": last}
     return {"state": state, "attributes": attributes}
 
 
 @pytest.fixture
 async def scene_ctx(home_ctx: SimpleNamespace) -> SimpleNamespace:
     ctx = home_ctx.ctx
-    await ctx.bindings.bind(-100, 9, "casa", None)  # two topics
-    ctx.settings.ha_home_scene = "script.esco"
+    await ctx.bindings.bind(-100, 9, "home", None)  # two topics
+    ctx.settings.ha_home_scene = "script.away"
     ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 12, 0, tzinfo=UTC1))
     ctx.ha.call_service = AsyncMock()
     set_scene_states(ctx, scene_state("2026-11-10T09:00:00+00:00"), zone="0")
@@ -524,20 +525,20 @@ async def scene_ctx(home_ctx: SimpleNamespace) -> SimpleNamespace:
 def set_scene_states(ctx: Any, scene: dict[str, Any], zone: str) -> None:
     # AC and TV are on: with a scene configured the left-on list must not be sent.
     ctx.ha.states = AsyncMock(
-        return_value=home_states() | {"script.esco": scene, "zone.home": {"state": zone}}
+        return_value=home_states() | {"script.away": scene, "zone.home": {"state": zone}}
     )
 
 
 async def test_home_scene_replaces_the_left_on_list(scene_ctx: SimpleNamespace) -> None:
     app = scene_ctx.app
-    await casa.on_empty(app, {})
+    await home.on_empty(app, {})
     assert app.bot.send_message.await_count == 2  # one per topic
     call = app.bot.send_message.call_args
-    assert "non avete attivato la scena <b>Esco</b>" in call.args[1]
+    assert "did not run the <b>Away</b> scene" in call.args[1]
     assert "AC" not in call.args[1] and "TV" not in call.args[1]
     data = [b.callback_data for b in call.kwargs["reply_markup"].inline_keyboard[0]]
     token = int(datetime(2026, 11, 11, 12, 0, tzinfo=UTC1).timestamp())
-    assert data == [f"casas:run:{token}", f"casas:skip:{token}"]
+    assert data == [f"homes:run:{token}", f"homes:skip:{token}"]
 
 
 @pytest.mark.parametrize(
@@ -554,30 +555,30 @@ async def test_home_scene_question_skipped(
     app, ctx = scene_ctx.app, scene_ctx.ctx
     ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, hour, 0, tzinfo=UTC1))
     set_scene_states(ctx, scene, zone="0")
-    await casa.on_empty(app, {})
+    await home.on_empty(app, {})
     assert app.bot.send_message.await_count == 0
 
 
 def test_home_people_home_fails_closed() -> None:
-    assert not casa.people_home({"zone.home": {"state": "0"}}, "zone.home")
-    assert casa.people_home({"zone.home": {"state": "2"}}, "zone.home")
+    assert not home.people_home({"zone.home": {"state": "0"}}, "zone.home")
+    assert home.people_home({"zone.home": {"state": "2"}}, "zone.home")
     for states in ({}, {"zone.home": {"state": "unavailable"}}, {"zone.home": {"state": ""}}):
-        assert casa.people_home(states, "zone.home")  # unknown: do not run the scene
+        assert home.people_home(states, "zone.home")  # unknown: do not run the scene
 
 
 def test_home_scene_ran_recently() -> None:
     now = datetime(2026, 11, 11, 12, 0, tzinfo=UTC1)
-    assert not casa.scene_ran_recently(scene_state(None), now)  # never run
-    assert not casa.scene_ran_recently(scene_state("2026-11-11T10:00:00+00:00"), now)  # 2 h
+    assert not home.scene_ran_recently(scene_state(None), now)  # never run
+    assert not home.scene_ran_recently(scene_state("2026-11-11T10:00:00+00:00"), now)  # 2 h
     # A scene entity keeps the time of its last activation as its state.
     recent = {"state": "2026-11-11T10:50:00+00:00", "attributes": {}}
-    assert casa.scene_ran_recently(recent, now)
-    assert not casa.scene_ran_recently({"state": "unknown", "attributes": {}}, now)
+    assert home.scene_ran_recently(recent, now)
+    assert not home.scene_ran_recently({"state": "unknown", "attributes": {}}, now)
 
 
 async def test_home_scene_buttons(scene_ctx: SimpleNamespace) -> None:
     app, ctx = scene_ctx.app, scene_ctx.ctx
-    await casa.on_empty(app, {})
+    await home.on_empty(app, {})
     token = int(datetime(2026, 11, 11, 12, 0, tzinfo=UTC1).timestamp())
 
     def press(data: str, who: str = "Davide") -> tuple[SimpleNamespace, Any]:
@@ -593,42 +594,44 @@ async def test_home_scene_buttons(scene_ctx: SimpleNamespace) -> None:
 
     # Someone is already back: the scene must not run, and the question closes.
     set_scene_states(ctx, scene_state(None), zone="1")
-    update, context = press(f"casas:run:{token}")
-    await casa.on_scene_callback(update, context)
+    update, context = press(f"homes:run:{token}")
+    await home.on_scene_callback(update, context)
     update.callback_query.answer.assert_awaited_once_with(
-        casa.strings.HOME_SCENE_BACK_ALERT, show_alert=True
+        home.strings.HOME_SCENE_BACK_ALERT, show_alert=True
     )
     ctx.ha.call_service.assert_not_awaited()
-    assert app.bot.edit_message_text.call_args.args[0].endswith(casa.strings.HOME_SCENE_BACK)
+    assert app.bot.edit_message_text.call_args.args[0].endswith(home.strings.HOME_SCENE_BACK)
 
     # A new departure, nobody home: the scene runs once, in both topics.
     ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 15, 0, tzinfo=UTC1))
     set_scene_states(ctx, scene_state(None), zone="0")
     app.bot.edit_message_text.reset_mock()
-    await casa.on_empty(app, {})
+    await home.on_empty(app, {})
     token2 = int(datetime(2026, 11, 11, 15, 0, tzinfo=UTC1).timestamp())
-    update, context = press(f"casas:run:{token}")  # the first question is stale now
-    await casa.on_scene_callback(update, context)
+    update, context = press(f"homes:run:{token}")  # the first question is stale now
+    await home.on_scene_callback(update, context)
     update.callback_query.answer.assert_awaited_once_with(
-        casa.strings.HOME_SCENE_OLD, show_alert=True
+        home.strings.HOME_SCENE_OLD, show_alert=True
     )
     ctx.ha.call_service.assert_not_awaited()
 
-    update, context = press(f"casas:run:{token2}")
-    await casa.on_scene_callback(update, context)
-    ctx.ha.call_service.assert_awaited_once_with("script", "turn_on", {"entity_id": "script.esco"})
+    update, context = press(f"homes:run:{token2}")
+    await home.on_scene_callback(update, context)
+    ctx.ha.call_service.assert_awaited_once_with("script", "turn_on", {"entity_id": "script.away"})
     assert app.bot.edit_message_text.await_count == 2
     assert app.bot.edit_message_text.call_args.args[0].endswith(
-        "<i>▶️ Scena attivata da Davide alle 15:00</i>"
+        "<i>▶️ Scene run by Davide at 15:00</i>"
     )
 
-    update, context = press(f"casas:skip:{token2}", who="Ilenia")  # late tap: no change
-    await casa.on_scene_callback(update, context)
+    update, context = press(f"homes:skip:{token2}", who="Ilenia")  # late tap: no change
+    await home.on_scene_callback(update, context)
     assert ctx.ha.call_service.await_count == 1
     assert "Davide" in app.bot.edit_message_text.call_args.args[0]
 
 
 async def test_home_scene_unset_keeps_the_left_on_list(home_ctx: SimpleNamespace) -> None:
-    await casa.on_empty(home_ctx.app, {})
-    assert home_ctx.app.bot.send_message.call_args.args[1].startswith("🏠 <b>Casa vuota</b>\nSiete")
+    await home.on_empty(home_ctx.app, {})
+    assert home_ctx.app.bot.send_message.call_args.args[1].startswith(
+        "🏠 <b>Empty house</b>\nEveryone"
+    )
     assert "AC" in home_ctx.app.bot.send_message.call_args.args[1]

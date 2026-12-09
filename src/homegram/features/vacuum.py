@@ -1,4 +1,4 @@
-"""Robot vacuum notifications, posted to the topics bound with ``/bind pulizie``.
+"""Robot vacuum notifications, posted to the topics bound with ``/bind vacuum``.
 
 - started: it leaves the dock to clean (not again when it only goes back to wash the mop:
   the next start is announced after it has been docked for 10 minutes);
@@ -27,7 +27,7 @@ from homegram.integrations.homeassistant import HomeAssistantClient
 
 log = logging.getLogger(__name__)
 
-FEATURE_NAME = "pulizie"
+FEATURE_NAME = "vacuum"
 NO_ERROR = ("", "0", "noerror")
 
 # Sensors of the robot's device, for the ones not configured explicitly.
@@ -142,17 +142,17 @@ async def start(app: Application) -> None:
         watcher.robot = await discover(ha, settings)
         vacuum = watcher.robot.vacuum
         await events.subscribe(
-            "pulizie.started",
+            "vacuum.started",
             {"trigger": "state", "entity_id": vacuum, "from": ["docked", "idle"], "to": "cleaning"},
             watcher.on_started,
         )
         await events.subscribe(
-            "pulizie.docked",
+            "vacuum.docked",
             {"trigger": "state", "entity_id": vacuum, "to": "docked", "for": "00:10:00"},
             watcher.on_docked,
         )
         await events.subscribe(
-            "pulizie.error",
+            "vacuum.error",
             {"trigger": "state", "entity_id": vacuum, "to": "error", "for": "00:01:00"},
             watcher.on_error,
         )
@@ -166,7 +166,7 @@ async def start(app: Application) -> None:
             if parts
             else []
         )
-        await events.subscribe("pulizie.parts", part_trigger, watcher.on_part)
+        await events.subscribe("vacuum.parts", part_trigger, watcher.on_part)
 
     events.on_connect(refresh)
 
@@ -177,7 +177,7 @@ def _configured(settings: Settings) -> bool:
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Notifiche del robot aspirapolvere",
+    description="Robot vacuum notifications",
     register=lambda app: None,
     bindable=True,
     topic_hint=strings.VACUUM_TOPIC_HINT,

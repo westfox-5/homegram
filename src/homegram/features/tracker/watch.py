@@ -1,7 +1,7 @@
 """Tracker notifications on Telegram: Home Assistant state changes -> bound topics.
 
 Notifications go to every topic bound with ``/bind tracker``. Muted products are a bot-wide
-setting; the first time they are imported from the old Home Assistant automation.
+setting.
 
 The same connection drives the refresh of the tracked pages (every `REFRESH_HOURS`).
 """
@@ -21,7 +21,6 @@ from homegram.context import CTX_KEY, AppContext
 from homegram.db.repositories import GLOBAL_CHAT
 from homegram.features.tracker.alerts import alert_for
 from homegram.features.tracker.service import REFRESH_HOURS
-from homegram.integrations.homeassistant import HomeAssistantError
 
 log = logging.getLogger(__name__)
 
@@ -35,33 +34,11 @@ NOTIFY_PREFIX = "trn"
 
 async def muted_products(ctx: AppContext) -> set[str]:
     raw = await ctx.chat_settings.get(GLOBAL_CHAT, MUTED_KEY)
-    if raw is not None:
-        return set(json.loads(raw))
-    imported = await _import_muted(ctx)
-    if imported is not None:
-        await set_muted_products(ctx, imported)
-        return imported
-    return set()
+    return set(json.loads(raw)) if raw is not None else set()
 
 
 async def set_muted_products(ctx: AppContext, names: set[str]) -> None:
     await ctx.chat_settings.set(GLOBAL_CHAT, MUTED_KEY, json.dumps(sorted(names)))
-
-
-async def _import_muted(ctx: AppContext) -> set[str] | None:
-    """Muted products of the old HA automation; None if HA could not be asked (retry later)."""
-    automation = ctx.settings.ha_tracker_automation
-    if ctx.ha is None or not automation:
-        return set()
-    try:
-        config = await ctx.ha.automation_config(automation)
-    except HomeAssistantError:
-        log.warning("Could not read the muted products of automation %s", automation)
-        return None
-    triggers = (config or {}).get("triggers") or (config or {}).get("trigger") or [{}]
-    muted = (triggers[0].get("variables") or {}).get("muted") or []
-    log.info("Imported %d muted tracker products from automation %s", len(muted), automation)
-    return {m for m in muted if isinstance(m, str)}
 
 
 def mute_markup(entry_id: str) -> InlineKeyboardMarkup:

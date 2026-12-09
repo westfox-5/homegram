@@ -40,4 +40,4 @@ async def test_topic_label_uses_the_learned_name(db: Database) -> None:
     assert await topic_label(repo, -1001234, 598) == (
         '<a href="https://t.me/c/1234/598">Tracker &amp; co</a>'
     )
-    assert await topic_label(repo, -1001234, 0) == "chat principale"
+    assert await topic_label(repo, -1001234, 0) == "main chat"

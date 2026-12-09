@@ -1,7 +1,7 @@
 """Which tracker sensor changes deserve a Telegram notification, and its text.
 
 Home Assistant sends every state change of the tracked sensors (a `state` trigger); the
-sensor name ``<product> · <shop> · prezzo|disponibilità`` tells what changed.
+sensor name ``<product> · <shop> · price|availability`` tells what changed.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ def _number(state: str) -> float | None:
 
 
 def euro(value: float) -> str:
-    return f"{value:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"€{value:,.2f}"
 
 
 def alert_for(trigger: dict[str, Any], muted: set[str], url: str | None = None) -> Alert | None:

@@ -46,28 +46,25 @@ class Settings(BaseSettings):
     ha_url: str | None = None
     ha_token: str | None = None
     ha_shopping_entity: str = "todo.shopping_list"
-    # Old HA automation that used to send the tracker notifications (before they moved to
-    # Telegram): its muted products are imported once. The bot no longer changes it.
-    ha_tracker_automation: str = "tracker_notifica"
 
-    # Robot vacuum (/bind pulizie): notifications when it starts, gets stuck, or a part wears out.
+    # Robot vacuum (/bind vacuum): notifications when it starts, gets stuck, or a part wears out.
     ha_vacuum: str | None = None
     ha_vacuum_battery: str | None = None  # sensor with the battery level (%)
     ha_vacuum_error: str | None = None  # sensor whose `description` attribute explains errors
     ha_vacuum_parts: StrList = ()  # lifespan sensors (%); empty = every % sensor of the robot
     vacuum_parts_threshold: float = 10
 
-    # Waste collection (/bidoni): sensors of the waste_collection_schedule integration
+    # Waste collection (/waste): sensors of the waste_collection_schedule integration
     # (empty = found automatically), reminder the day before and its repetition.
     ha_waste_sensors: StrList = ()
     waste_reminder_time: str = "15:30"
     waste_repeat_time: str = "20:00"  # empty: no repetition
 
-    # Scenes (/scene): scripts or scenes to show. Empty = every scene and every script
+    # Scenes (/scenes): scripts or scenes to show. Empty = every scene and every script
     # without input fields.
     ha_scenes: StrList = ()
 
-    # Empty house (/bind casa): when the home zone has nobody for HOME_EMPTY_MINUTES, list the
+    # Empty house (/bind home): when the home zone has nobody for HOME_EMPTY_MINUTES, list the
     # devices still on (with buttons to turn them off). Empty device list: feature off.
     ha_home_zone: str = "zone.home"
     ha_home_devices: StrList = ()
@@ -76,11 +73,11 @@ class Settings(BaseSettings):
     # In this window, with HA_VACUUM set, also ask whether to start the robot if it has not
     # cleaned yet today. Empty: never ask.
     home_vacuum_hours: str = "08:00-20:00"
-    # Script or scene to run when going out (e.g. script.esco). Set: an empty house asks
+    # Script or scene to run when going out (e.g. script.away). Set: an empty house asks
     # "you left without the scene, shall I run it?" instead of listing what was left on.
     ha_home_scene: str | None = None
 
-    # Energy (/energia): sensors, all optional (missing ones are left out).
+    # Energy (/energy): sensors, all optional (missing ones are left out).
     energy_solar_power: str | None = None  # kW or W, production now
     energy_load_power: str | None = None  # house consumption now
     energy_grid_power: str | None = None  # > 0 import, < 0 export

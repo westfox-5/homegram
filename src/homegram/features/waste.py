@@ -1,7 +1,7 @@
-"""Waste collection: /bidoni (next pickups) and the reminder the evening before.
+"""Waste collection: /waste (next pickups) and the reminder the evening before.
 
-The reminder goes to the topics bound with ``/bind bidoni`` at WASTE_REMINDER_TIME when
-something is collected tomorrow, with "Fatto" / "Non serve" buttons. If nobody taps them it
+The reminder goes to the topics bound with ``/bind waste`` at WASTE_REMINDER_TIME when
+something is collected tomorrow, with "Done" / "Not needed" buttons. If nobody taps them it
 is repeated at WASTE_REPEAT_TIME.
 
 Pickups come from the sensors of the waste_collection_schedule integration: their
@@ -31,23 +31,29 @@ from homegram.integrations.homeassistant import HomeAssistantError
 
 log = logging.getLogger(__name__)
 
-FEATURE_NAME = "bidoni"
-CALLBACK_PREFIX = "bid"
-REMINDER_KEY = "bidoni.reminder"
+FEATURE_NAME = "waste"
+CALLBACK_PREFIX = "waste"
+REMINDER_KEY = "waste.reminder"
 INTEGRATION = "waste_collection_schedule"
 UPCOMING_DAYS = 14
 
-# Waste type (as in the sensors) -> (emoji, label, "metti fuori ..." wording).
+# Waste type (as named by the sensors, i.e. by the collection schedule: keys are data and
+# stay in the schedule's language) -> (emoji, label, wording for "put out ...").
 TYPES: dict[str, tuple[str, str, str]] = {
-    "carta": ("🟡", "Carta", "la carta"),
-    "secco": ("⚫", "Secco", "il secco"),
-    "umido": ("🟤", "Umido", "l'umido"),
-    "vegetale": ("🟢", "Vegetale", "il vegetale"),
-    "vpl": ("🔵", "Plastica", "la plastica"),
-    "plastica": ("🔵", "Plastica", "la plastica"),
-    "vetro": ("🟢", "Vetro", "il vetro"),
+    "carta": ("🟡", "Paper", "the paper"),
+    "paper": ("🟡", "Paper", "the paper"),
+    "secco": ("⚫", "Residual", "the residual waste"),
+    "umido": ("🟤", "Organic", "the organic waste"),
+    "organic": ("🟤", "Organic", "the organic waste"),
+    "vegetale": ("🟢", "Garden waste", "the garden waste"),
+    "vpl": ("🔵", "Plastic", "the plastic"),
+    "plastica": ("🔵", "Plastic", "the plastic"),
+    "plastic": ("🔵", "Plastic", "the plastic"),
+    "vetro": ("🟢", "Glass", "the glass"),
+    "glass": ("🟢", "Glass", "the glass"),
 }
-WEEKDAYS = ("Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom")
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 @dataclass(frozen=True)
@@ -99,7 +105,7 @@ async def load(ctx: AppContext) -> tuple[date, dict[date, list[Waste]]]:
 
 
 def day_label(day: date, today: date) -> str:
-    text = f"{WEEKDAYS[day.weekday()]} {day.day}/{day.month}"
+    text = f"{WEEKDAYS[day.weekday()]} {day.day} {MONTHS[day.month - 1]}"
     if day == today:
         text += strings.WASTE_TODAY
     elif day == today + timedelta(days=1):
@@ -121,7 +127,7 @@ def render_upcoming(today: date, schedule: dict[date, list[Waste]]) -> str:
 def reminder_text(wastes: list[Waste], *, again: bool = False) -> str:
     title = " + ".join(w.label.upper() for w in wastes)
     phrases = [w.phrase for w in wastes]
-    things = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " e " + phrases[-1]
+    things = phrases[0] if len(phrases) == 1 else ", ".join(phrases[:-1]) + " and " + phrases[-1]
     template = strings.WASTE_REMINDER_AGAIN if again else strings.WASTE_REMINDER
     return template.format(
         title=html.escape(title, quote=False), things=html.escape(things, quote=False)
@@ -203,7 +209,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             log.debug("Could not update reminder %s/%s: %s", chat_id, message_id, exc)
 
 
-async def bidoni_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def waste_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         text = render_upcoming(*await load(get_ctx(context)))
     except HomeAssistantError:
@@ -225,21 +231,21 @@ async def start(app: Application) -> None:
 
     if settings.waste_reminder_time:
         trigger = time_trigger(settings.waste_reminder_time)
-        await events.subscribe("bidoni.reminder", trigger, first)
+        await events.subscribe("waste.reminder", trigger, first)
     if settings.waste_repeat_time:
-        await events.subscribe("bidoni.repeat", time_trigger(settings.waste_repeat_time), repeat)
+        await events.subscribe("waste.repeat", time_trigger(settings.waste_repeat_time), repeat)
 
 
 def register(app: Application) -> None:
-    app.add_handler(CommandHandler("bidoni", bidoni_command))
+    app.add_handler(CommandHandler("waste", waste_command))
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
 
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Raccolta differenziata",
+    description="Waste collection",
     register=register,
-    commands=[("bidoni", "prossimi ritiri della raccolta differenziata")],
+    commands=[("waste", "next waste collection pickups")],
     bindable=True,
     topic_hint=strings.WASTE_TOPIC_HINT,
     requires_homeassistant=True,

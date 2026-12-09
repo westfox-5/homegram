@@ -1,4 +1,4 @@
-"""Shopping list: /spesa, /spesa_aggiungi, inline buttons and free-text adding in a bound topic."""
+"""Shopping list: /shopping, /shopping_add, inline buttons and free-text adding in a bound topic."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from homegram.features.shopping.backends import ShoppingItem
 
 log = logging.getLogger(__name__)
 
-FEATURE_NAME = "spesa"
+FEATURE_NAME = "shopping"
 CALLBACK_PREFIX = "shop"
 # chat_settings key holding the id of the latest list message, kept up to date in place.
 LIVE_MESSAGE_KEY = "shopping.live_message"
@@ -148,8 +148,8 @@ def _command_items(update: Update) -> list[str]:
     return parse_items(parts[1]) if len(parts) > 1 else []
 
 
-async def spesa_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Show the list. With arguments it adds them (kept for `/spesa latte` habits)."""
+async def shopping_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Show the list. With arguments it adds them (`/shopping milk` works too)."""
     items = _command_items(update)
     if items:
         await add_items(update, context, items, quiet=False)
@@ -222,10 +222,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 def register(app: Application) -> None:
-    app.add_handler(CommandHandler("spesa", spesa_command))
-    app.add_handler(CommandHandler("spesa_aggiungi", add_command))
-    # Old name of /spesa, kept as a hidden alias.
-    app.add_handler(CommandHandler("lista", send_list))
+    app.add_handler(CommandHandler("shopping", shopping_command))
+    app.add_handler(CommandHandler("shopping_add", add_command))
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
     app.add_handler(
         MessageHandler(
@@ -239,11 +237,11 @@ def register(app: Application) -> None:
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Lista della spesa condivisa",
+    description="Shared shopping list",
     register=register,
     commands=[
-        ("spesa", "mostra la lista della spesa"),
-        ("spesa_aggiungi", "aggiungi alla lista (es. /spesa_aggiungi latte, uova)"),
+        ("shopping", "show the shopping list"),
+        ("shopping_add", "add to the list (e.g. /shopping_add milk, eggs)"),
     ],
     bindable=True,
     topic_hint=strings.SHOP_TOPIC_HINT,

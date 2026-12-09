@@ -2,7 +2,7 @@
 
 `ask` sends a question and remembers it for the user in that chat/topic; the next text
 message of the same user there is the answer, handed to the handler registered with
-`on_answer`. Any other command, the cancel button or /annulla drop the question, and it
+`on_answer`. Any other command, the cancel button or /cancel drop the question, and it
 expires after `TTL` seconds.
 
 The handlers run in `GROUP`, right after the whitelist guard and before every feature, so
@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 GROUP = -1
 TTL = 600  # seconds
 CALLBACK_CANCEL = "prm:cancel"
-CANCEL_COMMAND = "annulla"
+CANCEL_COMMAND = "cancel"
 # bot_data key: whether the bot sees every group message (privacy mode off), set at startup.
 READS_ALL_KEY = "reads_all_group_messages"
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
@@ -188,7 +188,7 @@ async def on_cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def register(app: Application) -> None:
-    # Within a group only the first matching handler runs: /annulla before other commands.
+    # Within a group only the first matching handler runs: /cancel before other commands.
     app.add_handler(CommandHandler(CANCEL_COMMAND, cancel_command), group=GROUP)
     app.add_handler(
         MessageHandler(filters.COMMAND & filters.UpdateType.MESSAGE, on_command), group=GROUP
