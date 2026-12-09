@@ -1,5 +1,5 @@
-"""Price tracker: /tracker, /tracker_aggiungi, /tracker_aggiorna, /tracker_rimuovi and
-/tracker_notifiche.
+"""Price tracker: /tracker, /tracker_add, /tracker_refresh, /tracker_remove and
+/tracker_notifications.
 
 Requires Home Assistant (scrape integration, companion app for notifications).
 """
@@ -53,7 +53,7 @@ def _truncate(text: str, length: int) -> str:
 def format_price(value: float | None) -> str:
     if value is None:
         return strings.TRACKER_NO_PRICE
-    return f"{value:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"€{value:,.2f}"
 
 
 def format_stock(link: TrackedLink) -> str:
@@ -65,6 +65,7 @@ def format_stock(link: TrackedLink) -> str:
     stock = (link.stock or "").strip()
     if link.stock_unit:
         stock = f"{stock} {link.stock_unit}"
+    # Amazon.it and wisp.store prefix their availability texts with this label.
     for prefix in ("Disponibilità:", "Disponibilità"):
         stock = stock.removeprefix(prefix).strip()
     return f"✅ {html.escape(_truncate(stock, 40))}"
@@ -106,7 +107,7 @@ def render_products(products: list[Product]) -> tuple[str, InlineKeyboardMarkup 
 
 
 def _join_times(times: tuple[str, ...]) -> str:
-    return f"{', '.join(times[:-1])} e {times[-1]}" if len(times) > 1 else times[0]
+    return f"{', '.join(times[:-1])} and {times[-1]}" if len(times) > 1 else times[0]
 
 
 def supported_shops() -> str:
@@ -214,7 +215,7 @@ async def refresh_command(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     )
 
 
-# --- /tracker_aggiungi: arguments, or follow-up questions for the missing ones ---------
+# --- /tracker_add: arguments, or follow-up questions for the missing ones ---------
 
 ASK_START = "tracker.add.start"  # an existing product (button) or a link / name (text)
 ASK_LINK = "tracker.add.link"  # data: name
@@ -345,7 +346,7 @@ async def answer_name(
     await _do_add(update, context, name, data["url"])
 
 
-# --- /tracker_rimuovi ----------------------------------------------------------------
+# --- /tracker_remove ----------------------------------------------------------------
 
 
 def _confirm_product(product: Product) -> tuple[str, InlineKeyboardMarkup]:
@@ -611,10 +612,10 @@ def register_answers() -> None:
 
 def register(app: Application) -> None:
     app.add_handler(CommandHandler("tracker", tracker_command))
-    app.add_handler(CommandHandler("tracker_aggiungi", add_command))
-    app.add_handler(CommandHandler("tracker_aggiorna", refresh_command, block=False))
-    app.add_handler(CommandHandler("tracker_rimuovi", remove_command))
-    app.add_handler(CommandHandler("tracker_notifiche", notifications_command))
+    app.add_handler(CommandHandler("tracker_add", add_command))
+    app.add_handler(CommandHandler("tracker_refresh", refresh_command, block=False))
+    app.add_handler(CommandHandler("tracker_remove", remove_command))
+    app.add_handler(CommandHandler("tracker_notifications", notifications_command))
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
     app.add_handler(CallbackQueryHandler(on_notify_callback, pattern=rf"^{NOTIFY_PREFIX}:"))
     register_answers()
@@ -622,14 +623,14 @@ def register(app: Application) -> None:
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Tracker di prezzi e disponibilità (Home Assistant)",
+    description="Price and stock tracker (Home Assistant)",
     register=register,
     commands=[
-        ("tracker", "prezzi e disponibilità dei prodotti tracciati"),
-        ("tracker_aggiungi", "traccia un prodotto: ti chiedo link e nome"),
-        ("tracker_aggiorna", "aggiorna adesso prezzi e disponibilità dai negozi"),
-        ("tracker_rimuovi", "smetti di tracciare un prodotto"),
-        ("tracker_notifiche", "dove arrivano le notifiche e quali prodotti silenziare"),
+        ("tracker", "prices and stock of the tracked products"),
+        ("tracker_add", "track a product: I ask for the link and the name"),
+        ("tracker_refresh", "refresh prices and stock from the shops now"),
+        ("tracker_remove", "stop tracking a product"),
+        ("tracker_notifications", "where notifications go and which products to mute"),
     ],
     bindable=True,
     topic_hint=strings.TRACKER_TOPIC_HINT,

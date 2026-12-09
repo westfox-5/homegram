@@ -1,4 +1,4 @@
-"""Basic commands: /start, /help, /ping, /id, /annulla (follow-up questions, see prompts)."""
+"""Basic commands: /start, /help, /ping, /id, /cancel (follow-up questions, see prompts)."""
 
 from __future__ import annotations
 
@@ -76,12 +76,12 @@ def register(app: Application) -> None:
 
 FEATURE = Feature(
     name="core",
-    description="Comandi di base",
+    description="Basic commands",
     register=register,
     commands=[
-        ("help", "mostra questo messaggio"),
-        ("ping", "controlla che il bot funzioni"),
-        ("id", "mostra gli id di chat, topic e utente"),
-        (prompts.CANCEL_COMMAND, "annulla la domanda in corso"),
+        ("help", "show this message"),
+        ("ping", "check that the bot is working"),
+        ("id", "show chat, topic and user ids"),
+        (prompts.CANCEL_COMMAND, "cancel the pending question"),
     ],
 )

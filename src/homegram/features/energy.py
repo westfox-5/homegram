@@ -1,6 +1,6 @@
-"""Energy: /energia (solar, house, battery, grid now and today) and notifications.
+"""Energy: /energy (solar, house, battery, grid now and today) and notifications.
 
-Notifications go to the topics bound with ``/bind energia``:
+Notifications go to the topics bound with ``/bind energy``:
 - surplus: exporting more than ENERGY_SURPLUS_KW for 10 minutes, at most once a day;
 - daily report at ENERGY_REPORT_TIME: today's totals and tomorrow's solar forecast.
 
@@ -28,13 +28,13 @@ from homegram.integrations.homeassistant import HomeAssistantError
 
 log = logging.getLogger(__name__)
 
-FEATURE_NAME = "energia"
-SURPLUS_KEY = "energia.surplus_date"
+FEATURE_NAME = "energy"
+SURPLUS_KEY = "energy.surplus_date"
 GOOD_DAY_KWH = 8.0  # tomorrow's forecast above this: suggest running the appliances
 
 
 def _decimal(value: float, digits: int) -> str:
-    return f"{value:.{digits}f}".replace(".", ",")
+    return f"{value:.{digits}f}"
 
 
 def kw(value: float) -> str:
@@ -159,7 +159,7 @@ def render_report(e: Energy) -> str | None:
     return "\n".join(out)
 
 
-async def energia_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+async def energy_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         text = render_now(await snapshot(get_ctx(context)))
     except HomeAssistantError:
@@ -215,17 +215,17 @@ async def start(app: Application) -> None:
                 "below": -settings.energy_surplus_kw * factor,
                 "for": "00:10:00",
             }
-            await events.subscribe("energia.surplus", trigger, surplus)
+            await events.subscribe("energy.surplus", trigger, surplus)
         if settings.energy_report_time:
             await events.subscribe(
-                "energia.report", time_trigger(settings.energy_report_time), report
+                "energy.report", time_trigger(settings.energy_report_time), report
             )
 
     events.on_connect(refresh)
 
 
 def register(app: Application) -> None:
-    app.add_handler(CommandHandler("energia", energia_command))
+    app.add_handler(CommandHandler("energy", energy_command))
 
 
 def _configured(settings: Settings) -> bool:
@@ -234,9 +234,9 @@ def _configured(settings: Settings) -> bool:
 
 FEATURE = Feature(
     name=FEATURE_NAME,
-    description="Fotovoltaico, batteria e consumi",
+    description="Solar, battery and consumption",
     register=register,
-    commands=[("energia", "fotovoltaico, batteria e consumi di adesso e di oggi")],
+    commands=[("energy", "solar, battery and consumption, now and today")],
     bindable=True,
     topic_hint=strings.ENERGY_TOPIC_HINT,
     requires_homeassistant=True,

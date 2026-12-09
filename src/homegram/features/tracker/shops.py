@@ -14,8 +14,8 @@ from urllib.parse import SplitResult, urljoin, urlsplit, urlunsplit
 
 import httpx
 
-KIND_PRICE = "prezzo"
-KIND_STOCK = "disponibilità"
+KIND_PRICE = "price"
+KIND_STOCK = "availability"
 
 BROWSER_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -104,7 +104,7 @@ WISP = Shop(
             attribute="data-wisp-physical",
             value_template="{{ value | int(0) }}",
             state_class="measurement",
-            unit="pz",
+            unit="pcs",
         ),
     ),
     headers=browser_headers("it-IT,it"),

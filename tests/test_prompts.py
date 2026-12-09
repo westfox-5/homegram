@@ -90,7 +90,7 @@ async def test_other_command_and_cancel_drop_the_question(answers: list[Any]) ->
     assert answers == []
 
     await prompts.ask(make_update(), context, "test.ask", "?")
-    update = make_update("/annulla")
+    update = make_update("/cancel")
     with pytest.raises(ApplicationHandlerStop):
         await prompts.cancel_command(update, context)
     assert last_reply(update) == strings.PROMPT_CANCELLED
@@ -111,7 +111,7 @@ async def test_handler_errors_are_reported_and_consumed() -> None:
     context.application.process_error.assert_awaited_once()
 
 
-# --- /tracker_aggiungi without arguments ----------------------------------------------
+# --- /tracker_add without arguments ----------------------------------------------
 
 URL = "https://wisp.store/p/1"
 EXISTING = Product("U7 Pro Wall", [TrackedLink("e1", "https://www.amazon.it/dp/X", "U7", "Amazon")])
@@ -143,19 +143,19 @@ async def test_add_new_product_step_by_step() -> None:
     context = make_context(service)
     tracker.register_answers()
 
-    update = make_update("/tracker_aggiungi")
+    update = make_update("/tracker_add")
     await tracker.add_command(update, context)
-    assert "mandami il link" in last_reply(update)
+    assert "send me the link" in last_reply(update)
     buttons = update.effective_message.reply_text.call_args.kwargs["reply_markup"].inline_keyboard
     assert buttons[0][0].callback_data == "trk:pick:e1"  # existing product, then cancel
 
     update = await answer(context, URL)
     service.check_url.assert_awaited_once_with(URL)
-    assert "Come chiamo" in last_reply(update)
+    assert "What should I call" in last_reply(update)
 
     update = await answer(context, "Alimentatore 210W")
     service.add.assert_awaited_once_with("Alimentatore 210W", URL)
-    assert "Ora traccio <b>Alimentatore 210W</b>" in last_reply(update)
+    assert "Now tracking <b>Alimentatore 210W</b>" in last_reply(update)
 
 
 async def test_add_with_name_only_asks_for_the_link() -> None:
@@ -163,11 +163,11 @@ async def test_add_with_name_only_asks_for_the_link() -> None:
     context = make_context(service)
     tracker.register_answers()
 
-    update = make_update("/tracker_aggiungi u7 pro wall")
+    update = make_update("/tracker_add u7 pro wall")
     await tracker.add_command(update, context)
-    assert "un altro negozio per <b>U7 Pro Wall</b>" in last_reply(update)
+    assert "another shop for <b>U7 Pro Wall</b>" in last_reply(update)
 
-    update = await answer(context, "non è un link")
+    update = await answer(context, "not a link")
     assert last_reply(update) == strings.TRACKER_ASK_LINK_AGAIN
 
     await answer(context, URL)
@@ -178,20 +178,20 @@ async def test_bad_link_is_asked_again() -> None:
     service = fake_service([])
     service.check_url.side_effect = [
         UnsupportedUrl("x"),
-        TrackerError("duplicate_url", product="Altro"),
+        TrackerError("duplicate_url", product="Other"),
         (WISP, URL),
     ]
     context = make_context(service)
     tracker.register_answers()
 
-    update = make_update("/tracker_aggiungi")
+    update = make_update("/tracker_add")
     await tracker.add_command(update, context)
     update = await answer(context, "https://example.com/x")
-    assert "Link non supportato" in last_reply(update)
+    assert "Unsupported link" in last_reply(update)
     update = await answer(context, URL)
-    assert "già tracciato in <b>Altro</b>" in last_reply(update)
+    assert "already tracked in <b>Other</b>" in last_reply(update)
     update = await answer(context, URL)
-    assert "Come chiamo" in last_reply(update)
+    assert "What should I call" in last_reply(update)
     service.add.assert_not_awaited()
 
 

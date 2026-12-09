@@ -7,10 +7,10 @@ from homegram.features import FEATURES, enabled_features
 
 TRACKER_COMMANDS = {
     "tracker",
-    "tracker_aggiungi",
-    "tracker_aggiorna",
-    "tracker_rimuovi",
-    "tracker_notifiche",
+    "tracker_add",
+    "tracker_refresh",
+    "tracker_remove",
+    "tracker_notifications",
 }
 
 
@@ -32,7 +32,7 @@ def test_application_registers_feature_commands(monkeypatch: pytest.MonkeyPatch)
     settings = Settings(_env_file=None)  # type: ignore[call-arg]
     declared = {cmd for feature in enabled_features(settings) for cmd, _ in feature.commands}
     assert declared <= registered
-    assert {"start", "spesa", "spesa_aggiungi", "lista", "bind"} <= registered
+    assert {"start", "shopping", "shopping_add", "bind"} <= registered
     # Without Home Assistant the tracker is not available at all.
     assert not TRACKER_COMMANDS & registered
 
@@ -46,11 +46,11 @@ def test_tracker_requires_home_assistant(monkeypatch: pytest.MonkeyPatch) -> Non
 
     declared = {cmd for feature in enabled_features(settings) for cmd, _ in feature.commands}
     assert declared <= registered_commands(app)
-    assert registered_commands(app) >= TRACKER_COMMANDS | {"scene", "bidoni"}
+    assert registered_commands(app) >= TRACKER_COMMANDS | {"scenes", "waste"}
     # Features that need entities stay off until they are configured.
-    assert "energia" not in registered_commands(app)
+    assert "energy" not in registered_commands(app)
     names = {f.name for f in enabled_features(settings)}
-    assert "pulizie" not in names
+    assert "vacuum" not in names
 
 
 def test_configured_features(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -64,7 +64,7 @@ def test_configured_features(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.ha_scenes == ("script.a", "scene.b")
     assert settings.energy_sensors == {"solar_power": "sensor.solar"}
     names = {f.name for f in enabled_features(settings)}
-    assert {"pulizie", "energia", "scene", "bidoni", "tracker"} <= names
+    assert {"vacuum", "energy", "scenes", "waste", "tracker"} <= names
 
 
 def test_feature_names_are_unique() -> None:

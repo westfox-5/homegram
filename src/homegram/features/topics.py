@@ -212,11 +212,11 @@ def register(app: Application) -> None:
 
 FEATURE = Feature(
     name="topics",
-    description="Collega le funzioni ai topic del gruppo",
+    description="Attach features to the topics of the group",
     register=register,
     commands=[
-        ("bind", "collega una funzione al topic corrente"),
-        ("unbind", "scollega una funzione dal topic corrente"),
-        ("bindings", "elenca i topic collegati"),
+        ("bind", "attach a feature to the current topic"),
+        ("unbind", "detach a feature from the current topic"),
+        ("bindings", "list the attached topics"),
     ],
 )

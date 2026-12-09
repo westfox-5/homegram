@@ -28,7 +28,7 @@ def test_parse_items_truncates_long_items() -> None:
 
 def test_render_empty_list() -> None:
     text, markup = render_list([])
-    assert "vuota" in text
+    assert "empty" in text
     assert len(markup.inline_keyboard) == 1  # only refresh/clear
 
 
@@ -36,7 +36,7 @@ def test_render_list_escapes_and_limits() -> None:
     items = [ShoppingItem(str(i), f"<item {i}>") for i in range(MAX_SHOWN + 5)]
     text, markup = render_list(items)
     assert "&lt;item 0&gt;" in text
-    assert "altri 5" in text
+    assert "and 5 more" in text
     assert len(markup.inline_keyboard) == MAX_SHOWN + 1
     assert markup.inline_keyboard[0][0].callback_data == "shop:done:0"
 

@@ -2,15 +2,15 @@
 
 from homegram.config import Settings
 from homegram.features import (
-    bidoni,
-    casa,
     core,
-    energia,
-    pulizie,
-    scene,
+    energy,
+    home,
+    scenes,
     shopping,
     topics,
     tracker,
+    vacuum,
+    waste,
 )
 from homegram.features.base import Feature
 
@@ -19,11 +19,11 @@ FEATURES: list[Feature] = [
     topics.FEATURE,
     shopping.FEATURE,
     tracker.FEATURE,
-    scene.FEATURE,
-    energia.FEATURE,
-    pulizie.FEATURE,
-    bidoni.FEATURE,
-    casa.FEATURE,
+    scenes.FEATURE,
+    energy.FEATURE,
+    vacuum.FEATURE,
+    waste.FEATURE,
+    home.FEATURE,
 ]
 
 
