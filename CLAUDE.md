@@ -33,4 +33,5 @@ pytest runs with `asyncio_mode = "auto"` (async tests need no marker). The `db` 
 - **Shopping**: `ShoppingBackend` with SQLite (one list per chat) and Home Assistant to-do implementations, chosen by `SHOPPING_BACKEND`.
 - **Tracker**: Home Assistant is the only source of truth. Each product link is a Scrape config entry in HA (title = URL, sensors named `<product> · <shop> · price|availability`); only muted products live in the bot DB. Shop profiles (URL normalization, CSS selectors) are in `features/tracker/shops.py`.
 - **Database**: a single `homegram.db` in `DATA_DIR` (aiosqlite). Schema changes are appended to `MIGRATIONS` in `db/migrations.py`, applied at startup; never edit a released migration.
+- **Configuration**: only environment variables, defined in `config.py`. `docker-compose.yml` lists every variable (`${VAR:-default}`), fed by a `.env` file or by the variables of the stack (Portainer), so a new setting needs `config.py`, `docker-compose.yml`, `.env.example` and the README table, plus `docs/home-assistant.md` when it needs something in Home Assistant.
 - **Strings**: every user-facing text is in `strings.py` (English, HTML parse mode).

@@ -15,7 +15,7 @@ A small, modular Telegram bot for your home. Add it to your household group chat
 - 🗑 **Waste collection** *(Home Assistant only)*: `/waste` lists the next pickups; a reminder with "Done" / "Not needed" buttons the evening before.
 - 🔒 **Whitelist** of users and chats.
 
-**New here? The [User guide](#user-guide) explains every feature step by step.**
+**New here? The [User guide](#user-guide) explains every feature step by step, the [Quick start](#quick-start) gets the bot running, and the [Home Assistant guide](docs/home-assistant.md) connects it to Home Assistant.**
 
 Commands are grouped by feature: each feature has a main command (`/shopping`, `/tracker`) and sub-commands prefixed with its name (`/shopping_add`, `/tracker_add`, …). `/shopping <items>` also adds the items.
 
@@ -229,7 +229,7 @@ Set `TELEGRAM_BOT_TOKEN` in `.env`. To find the ids to allow, start the bot and 
 - `ALLOWED_CHAT_IDS`: your group id (e.g. `-1001234567890`). Everyone in the group can use the bot.
 - `ALLOWED_USER_IDS`: users allowed anywhere, including private chats with the bot.
 
-Restart the bot after changing `.env`.
+After changing `.env`, run `docker compose up -d` again: it recreates the container with the new values.
 
 ### 3. Run with Docker
 
@@ -242,6 +242,8 @@ docker compose logs -f
 
 Pin a version with `HOMEGRAM_VERSION=0.1.0-alpha.1` in `.env`, or build from source with `docker compose build`.
 
+Settings come from a `.env` file next to `docker-compose.yml`, or from the variables of the stack on Portainer and similar tools: the compose file lists every variable with its default.
+
 ### 4. Set up topics
 
 In your group, open the topic you want to use for groceries (e.g. "🛒 Shopping") and send:
@@ -252,6 +254,10 @@ In your group, open the topic you want to use for groceries (e.g. "🛒 Shopping
 
 From now on, every message written in that topic is added to the list (the bot reacts with 👍). Use `/shopping` to see it and tick items off.
 
+### 5. Connect Home Assistant (optional)
+
+Follow the **[Home Assistant guide](docs/home-assistant.md)**.
+
 ## Configuration
 
 | Variable | Default | Description |
@@ -259,7 +265,7 @@ From now on, every message written in that topic is added to the list (the bot r
 | `TELEGRAM_BOT_TOKEN` | — | Bot token from BotFather (required) |
 | `ALLOWED_USER_IDS` | empty | Comma-separated Telegram user ids |
 | `ALLOWED_CHAT_IDS` | empty | Comma-separated chat ids |
-| `DATA_DIR` | `/data` | Folder holding `homegram.db` (used with every backend) |
+| `DATA_DIR` | `/data` | Folder holding `homegram.db` (used with every backend). |
 | `PUID` / `PGID` | `1000` | Docker only: user/group the bot runs as; `DATA_DIR` is chown'ed to them at startup, so bind mounts owned by root work |
 | `LOG_LEVEL` | `INFO` | Python log level |
 | `SHOPPING_BACKEND` | `sqlite` | `sqlite` (one list per chat) or `homeassistant` |
@@ -290,19 +296,9 @@ If both whitelists are empty, the bot ignores everyone except for `/id`.
 
 ## Home Assistant (optional)
 
-1. In Home Assistant, open your profile → **Security** → **Long-lived access tokens** → create one.
-2. Make sure you have a to-do list entity, e.g. the built-in **Shopping List** integration (`todo.shopping_list`).
-3. Set `HA_URL`, `HA_TOKEN` and `SHOPPING_BACKEND=homeassistant` in `.env`, then `docker compose up -d`.
+Without Home Assistant the bot is a shopping-list bot. Setting `HA_URL` and `HA_TOKEN` unlocks the tracker, scenes and notifications; the **[Home Assistant guide](docs/home-assistant.md)** explains, step by step, the token (it must belong to an administrator), the URL to use from the container, what each feature needs in Home Assistant, and how to troubleshoot. You do not need to add automations or YAML to Home Assistant.
 
-`HA_URL` must be reachable from inside the HomeGram container:
-
-| Where Home Assistant runs | `HA_URL` |
-| --- | --- |
-| Same host, e.g. a container with `network_mode: host` | `http://host.docker.internal:8123` (mapped by `extra_hosts` in `docker-compose.yml`) |
-| Same compose project / Docker network | `http://<service-name>:8123` |
-| Another machine on the LAN | `http://<ip>:8123` |
-
-The list is then shared with the Home Assistant app and every chat. `/ping` reports whether Home Assistant is reachable.
+With `SHOPPING_BACKEND=homeassistant` the shopping list is a Home Assistant to-do entity (`HA_SHOPPING_ENTITY`), shared by every chat and by the Home Assistant app. `/ping` reports whether Home Assistant is reachable.
 
 ## Price tracker (Home Assistant)
 
