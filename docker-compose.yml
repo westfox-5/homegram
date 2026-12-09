@@ -4,13 +4,46 @@ services:
     # To build from source instead: docker compose build (or uncomment the next line)
     # build: .
     container_name: homegram
-    # All the configuration lives in .env (copy .env.example): every variable in it is passed
-    # to the bot as is, and the defaults are the ones documented in the README. On Portainer
-    # & co. point this at the env file of the stack (e.g. stack.env).
-    env_file: .env
+    # Values come from the environment of `docker compose` (a .env file next to this
+    # file, or the variables set in Portainer & co.). See .env.example.
     environment:
-      # Fixed: this is where the volume below is mounted.
-      DATA_DIR: /data
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN is required}
+      ALLOWED_USER_IDS: ${ALLOWED_USER_IDS:-}
+      ALLOWED_CHAT_IDS: ${ALLOWED_CHAT_IDS:-}
+      DATA_DIR: ${DATA_DIR:-/data}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      SHOPPING_BACKEND: ${SHOPPING_BACKEND:-sqlite}
+      HA_URL: ${HA_URL:-}
+      HA_TOKEN: ${HA_TOKEN:-}
+      HA_SHOPPING_ENTITY: ${HA_SHOPPING_ENTITY:-todo.shopping_list}
+      HA_SCENES: ${HA_SCENES:-}
+      HA_VACUUM: ${HA_VACUUM:-}
+      HA_VACUUM_BATTERY: ${HA_VACUUM_BATTERY:-}
+      HA_VACUUM_ERROR: ${HA_VACUUM_ERROR:-}
+      HA_VACUUM_PARTS: ${HA_VACUUM_PARTS:-}
+      HA_HOME_SCENE: ${HA_HOME_SCENE:-}
+      HA_HOME_DEVICES: ${HA_HOME_DEVICES:-}
+      HA_HOME_ZONE: ${HA_HOME_ZONE:-zone.home}
+      HOME_EMPTY_MINUTES: ${HOME_EMPTY_MINUTES:-15}
+      HOME_QUIET_HOURS: ${HOME_QUIET_HOURS-23:00-07:00}
+      HOME_VACUUM_HOURS: ${HOME_VACUUM_HOURS-08:00-20:00}
+      HA_WASTE_SENSORS: ${HA_WASTE_SENSORS:-}
+      WASTE_REMINDER_TIME: ${WASTE_REMINDER_TIME:-15:30}
+      WASTE_REPEAT_TIME: ${WASTE_REPEAT_TIME:-20:00}
+      ENERGY_SOLAR_POWER: ${ENERGY_SOLAR_POWER:-}
+      ENERGY_LOAD_POWER: ${ENERGY_LOAD_POWER:-}
+      ENERGY_GRID_POWER: ${ENERGY_GRID_POWER:-}
+      ENERGY_BATTERY_POWER: ${ENERGY_BATTERY_POWER:-}
+      ENERGY_BATTERY_SOC: ${ENERGY_BATTERY_SOC:-}
+      ENERGY_SOLAR_TODAY: ${ENERGY_SOLAR_TODAY:-}
+      ENERGY_LOAD_TODAY: ${ENERGY_LOAD_TODAY:-}
+      ENERGY_IMPORT_TODAY: ${ENERGY_IMPORT_TODAY:-}
+      ENERGY_EXPORT_TODAY: ${ENERGY_EXPORT_TODAY:-}
+      ENERGY_FORECAST_TODAY: ${ENERGY_FORECAST_TODAY:-}
+      ENERGY_FORECAST_TOMORROW: ${ENERGY_FORECAST_TOMORROW:-}
+      ENERGY_PEAK_TOMORROW: ${ENERGY_PEAK_TOMORROW:-}
     volumes:
       # The SQLite database lives here: it survives restarts and upgrades.
       - homegram-data:/data

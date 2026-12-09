@@ -242,7 +242,7 @@ docker compose logs -f
 
 Pin a version with `HOMEGRAM_VERSION=0.1.0-alpha.1` in `.env`, or build from source with `docker compose build`.
 
-`docker-compose.yml` has no settings of its own: it passes the whole `.env` to the bot. On Portainer and similar tools, point `env_file` at the environment file of the stack.
+Settings come from a `.env` file next to `docker-compose.yml`, or from the variables of the stack on Portainer and similar tools: the compose file lists every variable with its default.
 
 ### 4. Set up topics
 
@@ -265,7 +265,7 @@ Follow the **[Home Assistant guide](docs/home-assistant.md)**.
 | `TELEGRAM_BOT_TOKEN` | — | Bot token from BotFather (required) |
 | `ALLOWED_USER_IDS` | empty | Comma-separated Telegram user ids |
 | `ALLOWED_CHAT_IDS` | empty | Comma-separated chat ids |
-| `DATA_DIR` | `/data` | Folder holding `homegram.db` (used with every backend). Fixed to `/data` by `docker-compose.yml`; set it only when running without Docker |
+| `DATA_DIR` | `/data` | Folder holding `homegram.db` (used with every backend). |
 | `PUID` / `PGID` | `1000` | Docker only: user/group the bot runs as; `DATA_DIR` is chown'ed to them at startup, so bind mounts owned by root work |
 | `LOG_LEVEL` | `INFO` | Python log level |
 | `SHOPPING_BACKEND` | `sqlite` | `sqlite` (one list per chat) or `homeassistant` |
