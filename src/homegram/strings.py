@@ -222,9 +222,21 @@ HOME_LAST = "<i>Spento {what} · {who} alle {time}</i>"
 HOME_WHAT_ALL = "tutto"
 HOME_WHAT_NOTHING = "niente (era già spento)"
 HOME_TOPIC_HINT = (
-    "Qui arriva l'avviso quando la casa è vuota ed è rimasto acceso qualcosa, "
-    "e la domanda se far partire il robot."
+    "Qui arrivano le domande quando la casa è vuota: attivare la scena Esco "
+    "(o cosa è rimasto acceso) e far partire il robot."
 )
+HOME_SCENE_ASK = (
+    "🏠 <b>Casa vuota</b>\nSiete usciti, ma non avete attivato la scena <b>{scene}</b>. "
+    "La attivo io?"
+)
+HOME_SCENE_BTN_RUN = "✅ Sì, attiva {scene}"
+HOME_SCENE_BTN_SKIP = "👌 No, lascia così"
+HOME_SCENE_STARTED = "<i>▶️ Scena attivata da {who} alle {time}</i>"
+HOME_SCENE_SKIPPED = "<i>👌 Lasciato così · {who}</i>"
+HOME_SCENE_BACK = "<i>🏠 Qualcuno è già rientrato: scena non attivata.</i>"
+HOME_SCENE_BACK_ALERT = "🏠 Qualcuno è già in casa: non attivo la scena."
+HOME_SCENE_FAILED = "⚠️ Home Assistant non ha attivato la scena."
+HOME_SCENE_OLD = "⌛ Domanda scaduta."
 HOME_VACUUM_ASK = "🤖 <b>Casa vuota</b>\nOggi il robot non ha ancora pulito. Lo faccio partire?"
 HOME_VACUUM_BTN_START = "▶️ Avvia"
 HOME_VACUUM_BTN_SKIP = "👌 Non serve"

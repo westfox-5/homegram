@@ -75,7 +75,10 @@ class Settings(BaseSettings):
     home_quiet_hours: str = "23:00-07:00"  # no notification in this window; empty: always
     # In this window, with HA_VACUUM set, also ask whether to start the robot if it has not
     # cleaned yet today. Empty: never ask.
-    home_vacuum_hours: str = "09:00-19:00"
+    home_vacuum_hours: str = "08:00-20:00"
+    # Script or scene to run when going out (e.g. script.esco). Set: an empty house asks
+    # "you left without the scene, shall I run it?" instead of listing what was left on.
+    ha_home_scene: str | None = None
 
     # Energy (/energia): sensors, all optional (missing ones are left out).
     energy_solar_power: str | None = None  # kW or W, production now
@@ -118,6 +121,7 @@ class Settings(BaseSettings):
         "ha_vacuum",
         "ha_vacuum_battery",
         "ha_vacuum_error",
+        "ha_home_scene",
         *ENERGY_SENSOR_SETTINGS,
         mode="before",
     )

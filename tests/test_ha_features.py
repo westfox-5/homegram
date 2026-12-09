@@ -334,7 +334,9 @@ async def home_ctx(app_ctx: SimpleNamespace) -> SimpleNamespace:
         ha_home_devices=HOME_DEVICES,
         home_quiet_hours="23:00-07:00",
         ha_vacuum=None,
-        home_vacuum_hours="09:00-19:00",
+        home_vacuum_hours="08:00-20:00",
+        ha_home_scene=None,
+        ha_home_zone="zone.home",
     )
     ctx.ha.states = AsyncMock(return_value=home_states())
     ctx.ha.call_service = AsyncMock()
@@ -425,8 +427,8 @@ async def test_home_vacuum_question_once_a_day(vacuum_ctx: SimpleNamespace) -> N
     ("hour", "robot", "history"),
     [
         (12, "docked", ["docked", "cleaning", "returning", "docked"]),  # cleaned today
-        (19, "docked", ["docked"]),  # outside 09-19
-        (8, "docked", ["docked"]),
+        (20, "docked", ["docked"]),  # outside 08-20
+        (7, "docked", ["docked"]),
         (12, "cleaning", ["docked", "cleaning"]),  # already out
         (12, "error", ["docked"]),
     ],
@@ -501,3 +503,125 @@ async def test_home_vacuum_buttons(vacuum_ctx: SimpleNamespace) -> None:
         casa.strings.HOME_VACUUM_OLD, show_alert=True
     )
     assert ctx.ha.call_service.await_count == 1
+
+
+def scene_state(last: str | None, state: str = "off") -> dict[str, Any]:
+    attributes = {"friendly_name": "Esco", "last_triggered": last}
+    return {"state": state, "attributes": attributes}
+
+
+@pytest.fixture
+async def scene_ctx(home_ctx: SimpleNamespace) -> SimpleNamespace:
+    ctx = home_ctx.ctx
+    await ctx.bindings.bind(-100, 9, "casa", None)  # two topics
+    ctx.settings.ha_home_scene = "script.esco"
+    ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 12, 0, tzinfo=UTC1))
+    ctx.ha.call_service = AsyncMock()
+    set_scene_states(ctx, scene_state("2026-11-10T09:00:00+00:00"), zone="0")
+    return home_ctx
+
+
+def set_scene_states(ctx: Any, scene: dict[str, Any], zone: str) -> None:
+    # AC and TV are on: with a scene configured the left-on list must not be sent.
+    ctx.ha.states = AsyncMock(
+        return_value=home_states() | {"script.esco": scene, "zone.home": {"state": zone}}
+    )
+
+
+async def test_home_scene_replaces_the_left_on_list(scene_ctx: SimpleNamespace) -> None:
+    app = scene_ctx.app
+    await casa.on_empty(app, {})
+    assert app.bot.send_message.await_count == 2  # one per topic
+    call = app.bot.send_message.call_args
+    assert "non avete attivato la scena <b>Esco</b>" in call.args[1]
+    assert "AC" not in call.args[1] and "TV" not in call.args[1]
+    data = [b.callback_data for b in call.kwargs["reply_markup"].inline_keyboard[0]]
+    token = int(datetime(2026, 11, 11, 12, 0, tzinfo=UTC1).timestamp())
+    assert data == [f"casas:run:{token}", f"casas:skip:{token}"]
+
+
+@pytest.mark.parametrize(
+    ("scene", "hour"),
+    [
+        (scene_state("2026-11-11T10:30:00+00:00"), 12),  # ran 30 min ago (11:30 local)
+        (scene_state("2026-11-10T09:00:00+00:00", state="on"), 12),  # running now
+        (scene_state("2026-11-10T09:00:00+00:00"), 3),  # quiet hours
+    ],
+)
+async def test_home_scene_question_skipped(
+    scene_ctx: SimpleNamespace, scene: dict[str, Any], hour: int
+) -> None:
+    app, ctx = scene_ctx.app, scene_ctx.ctx
+    ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, hour, 0, tzinfo=UTC1))
+    set_scene_states(ctx, scene, zone="0")
+    await casa.on_empty(app, {})
+    assert app.bot.send_message.await_count == 0
+
+
+def test_home_scene_ran_recently() -> None:
+    now = datetime(2026, 11, 11, 12, 0, tzinfo=UTC1)
+    assert not casa.scene_ran_recently(scene_state(None), now)  # never run
+    assert not casa.scene_ran_recently(scene_state("2026-11-11T10:00:00+00:00"), now)  # 2 h
+    # A scene entity keeps the time of its last activation as its state.
+    recent = {"state": "2026-11-11T10:50:00+00:00", "attributes": {}}
+    assert casa.scene_ran_recently(recent, now)
+    assert not casa.scene_ran_recently({"state": "unknown", "attributes": {}}, now)
+
+
+async def test_home_scene_buttons(scene_ctx: SimpleNamespace) -> None:
+    app, ctx = scene_ctx.app, scene_ctx.ctx
+    await casa.on_empty(app, {})
+    token = int(datetime(2026, 11, 11, 12, 0, tzinfo=UTC1).timestamp())
+
+    def press(data: str, who: str = "Davide") -> tuple[SimpleNamespace, Any]:
+        query = MagicMock()
+        query.data = data
+        query.from_user = SimpleNamespace(first_name=who)
+        query.answer = AsyncMock()
+        query.edit_message_reply_markup = AsyncMock()
+        context = MagicMock()
+        context.application.bot_data = {"homegram": ctx}
+        context.bot = app.bot
+        return SimpleNamespace(callback_query=query), context
+
+    # Someone is already back: the scene must not run, and the question closes.
+    set_scene_states(ctx, scene_state(None), zone="1")
+    update, context = press(f"casas:run:{token}")
+    await casa.on_scene_callback(update, context)
+    update.callback_query.answer.assert_awaited_once_with(
+        casa.strings.HOME_SCENE_BACK_ALERT, show_alert=True
+    )
+    ctx.ha.call_service.assert_not_awaited()
+    assert app.bot.edit_message_text.call_args.args[0].endswith(casa.strings.HOME_SCENE_BACK)
+
+    # A new departure, nobody home: the scene runs once, in both topics.
+    ctx.ha.now = AsyncMock(return_value=datetime(2026, 11, 11, 15, 0, tzinfo=UTC1))
+    set_scene_states(ctx, scene_state(None), zone="0")
+    app.bot.edit_message_text.reset_mock()
+    await casa.on_empty(app, {})
+    token2 = int(datetime(2026, 11, 11, 15, 0, tzinfo=UTC1).timestamp())
+    update, context = press(f"casas:run:{token}")  # the first question is stale now
+    await casa.on_scene_callback(update, context)
+    update.callback_query.answer.assert_awaited_once_with(
+        casa.strings.HOME_SCENE_OLD, show_alert=True
+    )
+    ctx.ha.call_service.assert_not_awaited()
+
+    update, context = press(f"casas:run:{token2}")
+    await casa.on_scene_callback(update, context)
+    ctx.ha.call_service.assert_awaited_once_with("script", "turn_on", {"entity_id": "script.esco"})
+    assert app.bot.edit_message_text.await_count == 2
+    assert app.bot.edit_message_text.call_args.args[0].endswith(
+        "<i>▶️ Scena attivata da Davide alle 15:00</i>"
+    )
+
+    update, context = press(f"casas:skip:{token2}", who="Ilenia")  # late tap: no change
+    await casa.on_scene_callback(update, context)
+    assert ctx.ha.call_service.await_count == 1
+    assert "Davide" in app.bot.edit_message_text.call_args.args[0]
+
+
+async def test_home_scene_unset_keeps_the_left_on_list(home_ctx: SimpleNamespace) -> None:
+    await casa.on_empty(home_ctx.app, {})
+    assert home_ctx.app.bot.send_message.call_args.args[1].startswith("🏠 <b>Casa vuota</b>\nSiete")
+    assert "AC" in home_ctx.app.bot.send_message.call_args.args[1]

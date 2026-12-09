@@ -8,6 +8,10 @@ is already off, or during HOME_QUIET_HOURS (phones that drop the Wi-Fi at night 
 Covers count only when open after sunset (``sun.sun`` below the horizon); the button closes
 them.
 
+With HA_HOME_SCENE set (e.g. ``script.esco``), the left-on list is replaced by a question:
+"you left without the scene, shall I run it?", skipped when the scene already ran in the last
+hour (people run it as they leave). A tap runs it only if the house is still empty.
+
 With HA_VACUUM set, the same trigger also asks, in a message of its own, whether to start the
 robot: only during HOME_VACUUM_HOURS, when it is at the dock and has not cleaned yet today
 (HA history from midnight), and at most once a day. The first answer closes the question in
@@ -21,7 +25,7 @@ import html
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -46,6 +50,9 @@ MEDIA_OFF = ("off", "standby", "idle")
 VACUUM_PREFIX = "casav"  # not "casa:": the device buttons own that one
 VACUUM_KEY = "casa.vacuum"
 VACUUM_READY = ("docked", "idle")
+SCENE_PREFIX = "casas"
+SCENE_KEY = "casa.scene"
+SCENE_RECENT = timedelta(hours=1)  # the scene run this recently counts as "done on the way out"
 
 
 @dataclass(frozen=True)
@@ -146,7 +153,7 @@ async def on_empty(app: Application, trigger: dict[str, Any]) -> None:
     assert ctx.ha is not None
     now = await ctx.ha.now()  # HA's time zone, not the container's
     # Independent: an error in one does not stop the other.
-    for part in (_notify_left_on, _ask_vacuum):
+    for part in (_ask_scene if ctx.settings.ha_home_scene else _notify_left_on, _ask_vacuum):
         try:
             await part(app, ctx, now)
         except Exception:
@@ -165,6 +172,127 @@ async def _notify_left_on(app: Application, ctx: AppContext, now: datetime) -> N
         return
     text, markup = render(devices)
     await notify.to_feature(app.bot, ctx, FEATURE_NAME, text, markup)
+
+
+# --- scene on the way out ---------------------------------------------------------------
+
+
+def scene_markup(token: int, name: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(
+                    strings.HOME_SCENE_BTN_RUN.format(scene=name),
+                    callback_data=f"{SCENE_PREFIX}:run:{token}",
+                ),
+                InlineKeyboardButton(
+                    strings.HOME_SCENE_BTN_SKIP, callback_data=f"{SCENE_PREFIX}:skip:{token}"
+                ),
+            ]
+        ]
+    )
+
+
+def scene_ran_recently(state: dict[str, Any], now: datetime) -> bool:
+    if str(state.get("state", "")) == "on":  # a script that is running right now
+        return True
+    # Scripts keep the time in `last_triggered`; a scene's state is when it was last activated.
+    last = (state.get("attributes") or {}).get("last_triggered") or state.get("state")
+    try:
+        return now - datetime.fromisoformat(str(last)) < SCENE_RECENT
+    except ValueError:  # never run
+        return False
+
+
+def people_home(states: dict[str, dict[str, Any]], zone: str) -> bool:
+    try:
+        return int(float(str((states.get(zone) or {}).get("state", "0")))) > 0
+    except ValueError:
+        return False
+
+
+async def _ask_scene(app: Application, ctx: AppContext, now: datetime) -> None:
+    scene = ctx.settings.ha_home_scene
+    assert ctx.ha is not None and scene
+    if in_hours(now.time(), parse_hours(ctx.settings.home_quiet_hours)):
+        log.info("House empty during the quiet hours: no notification")
+        return
+    state = (await ctx.ha.states()).get(scene)
+    if state is None:
+        log.warning("HA_HOME_SCENE %s not found in Home Assistant", scene)
+        return
+    if scene_ran_recently(state, now):
+        log.info("House empty, %s already ran: not asking", scene)
+        return
+    name = str((state.get("attributes") or {}).get("friendly_name") or scene)
+    token = int(now.timestamp())
+    sent = await notify.to_feature(
+        app.bot,
+        ctx,
+        FEATURE_NAME,
+        strings.HOME_SCENE_ASK.format(scene=html.escape(name)),
+        scene_markup(token, name),
+    )
+    if sent:
+        messages = [[m.chat_id, m.message_id] for m in sent]
+        await ctx.chat_settings.set(
+            GLOBAL_CHAT,
+            SCENE_KEY,
+            json.dumps({"id": token, "name": name, "messages": messages, "done": ""}),
+        )
+
+
+_scene_lock = asyncio.Lock()  # two quick taps must not run the scene twice
+
+
+async def on_scene_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    ctx = get_ctx(context)
+    assert ctx.ha is not None
+    scene = ctx.settings.ha_home_scene
+    _, action, token = [*(query.data or "").split(":", 2), "", ""][:3]
+    who = html.escape(query.from_user.first_name if query.from_user else "")
+    answered = False
+    async with _scene_lock:
+        raw = await ctx.chat_settings.get(GLOBAL_CHAT, SCENE_KEY)
+        question = json.loads(raw) if raw else {}
+        # Only the latest question is live: buttons of an earlier departure are stale.
+        if str(question.get("id")) != token or action not in ("run", "skip") or not scene:
+            await query.answer(strings.HOME_SCENE_OLD, show_alert=True)
+            await query.edit_message_reply_markup(None)
+            return
+        if not question.get("done"):
+            if action == "skip":
+                done = strings.HOME_SCENE_SKIPPED.format(who=who)
+            else:
+                try:
+                    if people_home(await ctx.ha.states(), ctx.settings.ha_home_zone):
+                        done = strings.HOME_SCENE_BACK
+                        await query.answer(strings.HOME_SCENE_BACK_ALERT, show_alert=True)
+                        answered = True
+                    else:
+                        domain = scene.split(".", 1)[0]
+                        # script.turn_on returns right away, without waiting for the script.
+                        await ctx.ha.call_service(domain, "turn_on", {"entity_id": scene})
+                        when = (await ctx.ha.now()).strftime("%H:%M")
+                        done = strings.HOME_SCENE_STARTED.format(who=who, time=when)
+                except HomeAssistantError as exc:
+                    log.warning("Could not run %s: %s", scene, exc)
+                    await query.answer(strings.HOME_SCENE_FAILED, show_alert=True)
+                    return
+            question["done"] = done
+            await ctx.chat_settings.set(GLOBAL_CHAT, SCENE_KEY, json.dumps(question))
+    if not answered:
+        await query.answer()
+    text = strings.HOME_SCENE_ASK.format(scene=html.escape(str(question.get("name") or scene)))
+    text = f"{text}\n\n{question['done']}"
+    for chat_id, message_id in question.get("messages") or []:
+        try:
+            await context.bot.edit_message_text(
+                text, chat_id=chat_id, message_id=message_id, parse_mode=ParseMode.HTML
+            )
+        except TelegramError as exc:
+            log.debug("Could not update the scene question %s/%s: %s", chat_id, message_id, exc)
 
 
 # --- robot vacuum -------------------------------------------------------------------------
@@ -342,10 +470,15 @@ async def start(app: Application) -> None:
 def register(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
     app.add_handler(CallbackQueryHandler(on_vacuum_callback, pattern=rf"^{VACUUM_PREFIX}:"))
+    app.add_handler(CallbackQueryHandler(on_scene_callback, pattern=rf"^{SCENE_PREFIX}:"))
 
 
 def _configured(settings: Settings) -> bool:
-    return bool(settings.ha_home_devices or (settings.ha_vacuum and settings.home_vacuum_hours))
+    return bool(
+        settings.ha_home_devices
+        or settings.ha_home_scene
+        or (settings.ha_vacuum and settings.home_vacuum_hours)
+    )
 
 
 FEATURE = Feature(
