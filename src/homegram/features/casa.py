@@ -205,10 +205,11 @@ def scene_ran_recently(state: dict[str, Any], now: datetime) -> bool:
 
 
 def people_home(states: dict[str, dict[str, Any]], zone: str) -> bool:
+    """Whether someone is home. Fails closed: a missing or unreadable zone counts as someone."""
     try:
-        return int(float(str((states.get(zone) or {}).get("state", "0")))) > 0
-    except ValueError:
-        return False
+        return int(float(str((states.get(zone) or {})["state"]))) > 0
+    except (KeyError, ValueError):
+        return True
 
 
 async def _ask_scene(app: Application, ctx: AppContext, now: datetime) -> None:

@@ -558,6 +558,13 @@ async def test_home_scene_question_skipped(
     assert app.bot.send_message.await_count == 0
 
 
+def test_home_people_home_fails_closed() -> None:
+    assert not casa.people_home({"zone.home": {"state": "0"}}, "zone.home")
+    assert casa.people_home({"zone.home": {"state": "2"}}, "zone.home")
+    for states in ({}, {"zone.home": {"state": "unavailable"}}, {"zone.home": {"state": ""}}):
+        assert casa.people_home(states, "zone.home")  # unknown: do not run the scene
+
+
 def test_home_scene_ran_recently() -> None:
     now = datetime(2026, 11, 11, 12, 0, tzinfo=UTC1)
     assert not casa.scene_ran_recently(scene_state(None), now)  # never run
