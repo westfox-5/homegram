@@ -87,10 +87,8 @@ async def snapshot(ctx: AppContext) -> Energy:
 
 def _today_lines(e: Energy) -> list[str]:
     lines = []
-    solar, forecast = e.get("solar_today"), e.get("forecast_today")
-    if solar is not None:
-        extra = strings.ENERGY_FORECAST_SUFFIX.format(value=kwh(forecast)) if forecast else ""
-        lines.append(strings.ENERGY_SOLAR_TODAY.format(value=kwh(solar), forecast=extra))
+    if (solar := e.get("solar_today")) is not None:
+        lines.append(strings.ENERGY_SOLAR_TODAY.format(value=kwh(solar)))
     load, imported = e.get("load_today"), e.get("import_today")
     if load is not None:
         line = strings.ENERGY_LOAD_TODAY.format(value=kwh(load))

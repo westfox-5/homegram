@@ -287,7 +287,7 @@ Follow the **[Home Assistant guide](docs/home-assistant.md)**.
 | `HOME_VACUUM_HOURS` | `08:00-20:00` | With `HA_VACUUM`, an empty house in this window asks whether to start the robot, if it has not cleaned yet today; empty: never |
 | `ENERGY_SOLAR_POWER`, `ENERGY_LOAD_POWER`, `ENERGY_GRID_POWER`, `ENERGY_BATTERY_POWER`, `ENERGY_BATTERY_SOC` | — | Power sensors (W or kW) and battery %. Grid: > 0 import, < 0 export. Battery: > 0 charging |
 | `ENERGY_SOLAR_TODAY`, `ENERGY_LOAD_TODAY`, `ENERGY_IMPORT_TODAY`, `ENERGY_EXPORT_TODAY` | — | Today's totals (kWh) |
-| `ENERGY_FORECAST_TODAY`, `ENERGY_FORECAST_TOMORROW`, `ENERGY_PEAK_TOMORROW` | — | Solar forecast (e.g. Forecast.Solar): kWh and the time of tomorrow's peak |
+| `ENERGY_FORECAST_TOMORROW`, `ENERGY_PEAK_TOMORROW` | — | Solar forecast (e.g. Forecast.Solar): kWh and the time of tomorrow's peak |
 | `ENERGY_SURPLUS_KW` | `1` | Surplus alert when exporting more than this for 10 minutes (once a day) |
 | `ENERGY_REPORT_TIME` | `21:00` | Daily energy report (empty: off) |
 | `HOMEGRAM_VERSION` | `latest` | Image tag used by `docker-compose.yml` |
