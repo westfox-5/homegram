@@ -101,7 +101,7 @@ Set the sensors you have; missing ones are left out. Power sensors may be in W o
 | `ENERGY_GRID_POWER` | **positive = import, negative = export**. If your inverter uses the opposite sign, create a template sensor that flips it |
 | `ENERGY_BATTERY_POWER`, `ENERGY_BATTERY_SOC` | **positive = charging**; charge in % |
 | `ENERGY_SOLAR_TODAY`, `ENERGY_LOAD_TODAY`, `ENERGY_IMPORT_TODAY`, `ENERGY_EXPORT_TODAY` | today's totals (kWh) |
-| `ENERGY_FORECAST_TODAY`, `ENERGY_FORECAST_TOMORROW`, `ENERGY_PEAK_TOMORROW` | solar forecast (kWh) and the timestamp of tomorrow's peak, e.g. from the **Forecast.Solar** integration |
+| `ENERGY_FORECAST_TOMORROW`, `ENERGY_PEAK_TOMORROW` | solar forecast (kWh) and the timestamp of tomorrow's peak, e.g. from the **Forecast.Solar** integration |
 
 `ENERGY_SURPLUS_KW` and `ENERGY_REPORT_TIME` tune the surplus alert and the daily report. Notifications arrive in the topics attached with `/bind energy`.
 

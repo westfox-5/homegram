@@ -22,7 +22,6 @@ ENERGY_SENSOR_SETTINGS = (
     "energy_load_today",
     "energy_import_today",
     "energy_export_today",
-    "energy_forecast_today",
     "energy_forecast_tomorrow",
     "energy_peak_tomorrow",
 )
@@ -87,7 +86,6 @@ class Settings(BaseSettings):
     energy_load_today: str | None = None
     energy_import_today: str | None = None
     energy_export_today: str | None = None
-    energy_forecast_today: str | None = None  # kWh (e.g. forecast.solar)
     energy_forecast_tomorrow: str | None = None
     energy_peak_tomorrow: str | None = None  # timestamp of tomorrow's peak
     energy_surplus_kw: float = 1.0  # notify once a day when exporting more than this
