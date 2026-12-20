@@ -43,13 +43,17 @@ SHOP_TITLE = "🛒 <b>Shopping list</b> ({count})"
 SHOP_EMPTY = "🛒 The shopping list is empty 🎉"
 SHOP_MORE = "<i>…and {count} more</i>"
 SHOP_ADDED = "🛒 Added: {items}"
+SHOP_REMOVE_MISSING = "🤷 Not on the list: {items}"
 SHOP_BTN_REFRESH = "🔄 Refresh"
 SHOP_BTN_CLEAR = "🧹 Clear completed"
 SHOP_DONE = "✅ Done!"
 SHOP_NOT_FOUND = "Item not found (it may already be ticked off)."
 SHOP_CLEARED = "🧹 Removed {count} completed"
 SHOP_CLEARED_UNKNOWN = "🧹 Completed items removed"
-SHOP_TOPIC_HINT = "Write anything here and I add it to the list. /shopping to see it."
+SHOP_TOPIC_HINT = (
+    "Write anything here and I add it to the list, or <code>-milk</code> to remove it. "
+    "/shopping to see it."
+)
 SHOP_ASK_ADD = "🛒 What should I add to the list? Separate items with commas or new lines."
 
 HA_UNAVAILABLE = "⚠️ Home Assistant is unreachable, try again in a moment."

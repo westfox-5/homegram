@@ -4,7 +4,13 @@ import pytest
 
 from homegram.db import Database
 from homegram.features.shopping.backends import ShoppingItem, SqliteShoppingBackend
-from homegram.features.shopping.handlers import MAX_SHOWN, parse_items, render_list
+from homegram.features.shopping.handlers import (
+    MAX_SHOWN,
+    match_item,
+    parse_items,
+    parse_shortcuts,
+    render_list,
+)
 
 
 @pytest.mark.parametrize(
@@ -72,3 +78,27 @@ async def test_shopping_list_survives_restart(db_path: Path) -> None:
         assert [i.text for i in await SqliteShoppingBackend(second).list_open(1)] == ["latte"]
     finally:
         await second.close()
+
+
+def test_parse_shortcuts_per_line() -> None:
+    add, remove, plain = parse_shortcuts("+aceto, latte\n-uova\n- pane\nburro\n+ sale")
+    assert add == ["aceto", "latte", "sale"]
+    assert remove == ["uova"]
+    assert plain == ["pane", "burro"]
+
+
+def test_parse_shortcuts_ignores_plain_text() -> None:
+    assert parse_shortcuts("hello there") == ([], [], ["hello there"])
+    assert parse_shortcuts("--- x") == ([], [], ["-- x"])
+
+
+def test_match_item() -> None:
+    items = [
+        ShoppingItem("1", "Latte intero"),
+        ShoppingItem("2", "Aceto"),
+        ShoppingItem("3", "Latte"),
+    ]
+    assert match_item(items, "aceto").id == "2"
+    assert match_item(items, "latte").id == "3"  # exact wins over partial
+    assert match_item(items, "intero").id == "1"
+    assert match_item(items, "att") is None  # ambiguous or unknown
