@@ -223,20 +223,19 @@ async def answer_add(
 
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """`+milk` adds and `-milk` removes, line by line, in any chat where the bot reads messages.
+    """In a topic bound to the shopping list: `+milk` adds, `-milk` removes, line by line.
 
-    In a topic bound to the shopping list, lines without a prefix are added as well.
+    Lines without a prefix are added as well.
     """
     message = update.effective_message
     chat = update.effective_chat
     if message is None or chat is None or not message.text:
         return
     ctx = get_ctx(context)
+    if FEATURE_NAME not in await ctx.bindings.features_for(chat.id, thread_id_of(message)):
+        return
     add, remove, plain = parse_shortcuts(message.text)
-    if chat.type != "private" and FEATURE_NAME in await ctx.bindings.features_for(
-        chat.id, thread_id_of(message)
-    ):
-        add = add + plain
+    add += plain
     if not add and not remove:
         return
 
@@ -295,7 +294,7 @@ def register(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
     app.add_handler(
         MessageHandler(
-            filters.TEXT & ~filters.COMMAND & filters.UpdateType.MESSAGE,
+            filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS & filters.UpdateType.MESSAGE,
             on_text,
         ),
         group=TEXT_HANDLER_GROUP,
