@@ -5,7 +5,7 @@ A small, modular Telegram bot for your home. Add it to your household group chat
 **Features**
 
 - 🛒 **Shared shopping list**: add items with `/shopping_add`, see the list with `/shopping`, tick them off with inline buttons, clear completed ones.
-- 📌 **Topic bindings**: attach a feature to a forum topic. In a topic bound to the shopping list, *any* message is added to the list.
+- 📌 **Topic bindings**: attach a feature to a forum topic. In a topic bound to the shopping list, *any* message is added to the list. Anywhere, `+milk` adds and `-milk` removes, line by line.
 - 💾 **Persistent state** in a single SQLite file: survives restarts and upgrades.
 - 🏡 **Optional Home Assistant integration**: use a Home Assistant to-do entity as the shopping list.
 - 📈 **Price tracker** *(Home Assistant only)*: track prices and stock of products across shops with `/tracker_add`; the bot creates the scrapers in Home Assistant for you and posts price and stock changes to a topic.
@@ -100,7 +100,8 @@ What attaching does depends on the feature:
 
 - `/shopping_add milk, eggs, bread` — commas, semicolons or new lines separate the items; bullets and numbers at the start of a line (`-`, `•`, `1.`) are removed, so you can paste a list;
 - `/shopping_add` alone — the bot asks what to add (`/shopping milk` works too);
-- in a topic attached with `/bind shopping`, **just write** `milk` or a whole list: the bot reacts with 👍 instead of answering, to keep the topic clean.
+- **shortcut, one message**: write `+milk, eggs` to add and `-milk` to remove (tick off). It works **line by line**, so one message can mix `+bread` and `-eggs`. The bot reacts with 👍 instead of answering; if an item to remove is not on the list it says so. A removal matches the item name ignoring case, or a part of it when that is unambiguous. The dash must touch the word (`-milk`): `- milk` is read as a bullet to add. This needs the bot's privacy mode **off** (see Quick start), otherwise Telegram does not deliver plain messages in groups;
+- in a topic attached with `/bind shopping`, lines without a prefix are added too: just write `milk` or a whole list.
 
 **See and tick off.** `/shopping` shows the list (*🛒 Shopping list (5)*) with one **✅** button per item: tap it when you put the item in the cart. **🔄 Refresh** reloads the list, **🧹 Clear completed** deletes the ticked items for good. Up to 30 items are shown; the rest are counted (*…and 4 more*).
 

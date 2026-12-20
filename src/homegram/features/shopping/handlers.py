@@ -1,4 +1,4 @@
-"""Shopping list: /shopping, /shopping_add, inline buttons and free-text adding in a bound topic."""
+"""Shopping list: /shopping, /shopping_add, buttons, +/- shortcuts, free text in a bound topic."""
 
 from __future__ import annotations
 
@@ -50,6 +50,37 @@ def parse_items(text: str | None) -> list[str]:
         if cleaned:
             items.append(cleaned[:MAX_ITEM_LENGTH])
     return items
+
+
+# One shortcut per line: `+milk, eggs` adds, `-milk` removes. A removal needs the dash glued to the
+# word, so a bullet list ("- milk") is still read as items to add.
+_SHORTCUT = re.compile(r"^\s*(?:(\+)\s*|(-)(?=[^\s\-]))(.+)$")
+
+
+def parse_shortcuts(text: str | None) -> tuple[list[str], list[str], list[str]]:
+    """Split a message per line into (to add, to remove, plain lines without a prefix)."""
+    add: list[str] = []
+    remove: list[str] = []
+    plain: list[str] = []
+    for line in (text or "").splitlines():
+        match = _SHORTCUT.match(line)
+        if match is None:
+            plain.append(line)
+        elif match.group(1):
+            add += parse_items(match.group(3))
+        else:
+            remove += parse_items(match.group(3))
+    return add, remove, [i for line in plain for i in parse_items(line)]
+
+
+def match_item(items: list[ShoppingItem], query: str) -> ShoppingItem | None:
+    """Find the open item a removal refers to: exact (case-insensitive), else a unique substring."""
+    wanted = query.casefold()
+    for item in items:
+        if item.text.casefold() == wanted:
+            return item
+    partial = [item for item in items if wanted in item.text.casefold()]
+    return partial[0] if len(partial) == 1 else None
 
 
 def _truncate(text: str, length: int) -> str:
@@ -119,28 +150,44 @@ async def send_list(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await ctx.chat_settings.set(chat_id, LIVE_MESSAGE_KEY, str(sent.message_id))
 
 
-async def add_items(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, items: list[str], *, quiet: bool
-) -> None:
+async def add_items(update: Update, context: ContextTypes.DEFAULT_TYPE, items: list[str]) -> None:
     ctx = get_ctx(context)
-    message = update.effective_message
     chat_id = update.effective_chat.id
     user = update.effective_user
     await ctx.shopping.add(chat_id, items, user.id if user else None)
-
-    confirmed = False
-    if quiet:
-        try:
-            await message.set_reaction("👍")
-            confirmed = True
-        except TelegramError:
-            log.debug("Could not react to message, falling back to a reply", exc_info=True)
-    if not confirmed:
-        await message.reply_text(
-            strings.SHOP_ADDED.format(items=html.escape(", ".join(items))),
-            parse_mode=ParseMode.HTML,
-        )
+    await update.effective_message.reply_text(
+        strings.SHOP_ADDED.format(items=html.escape(", ".join(items))),
+        parse_mode=ParseMode.HTML,
+    )
     await refresh_live_list(context, chat_id)
+
+
+async def remove_items(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, queries: list[str]
+) -> list[str]:
+    """Tick off the items matching `queries`. Returns the queries that matched nothing."""
+    ctx = get_ctx(context)
+    chat_id = update.effective_chat.id
+    open_items = await ctx.shopping.list_open(chat_id)
+    missing = []
+    for query in queries:
+        item = match_item(open_items, query)
+        if item is None:
+            missing.append(query)
+            continue
+        open_items = [i for i in open_items if i.id != item.id]
+        await ctx.shopping.complete(chat_id, item.id)
+    return missing
+
+
+async def _confirm(message: Any, text: str | None) -> None:
+    """React with 👍; fall back to a reply when reactions are not possible."""
+    try:
+        await message.set_reaction("👍")
+    except TelegramError:
+        log.debug("Could not react to message, falling back to a reply", exc_info=True)
+        if text:
+            await message.reply_text(text, parse_mode=ParseMode.HTML)
 
 
 def _command_items(update: Update) -> list[str]:
@@ -152,7 +199,7 @@ async def shopping_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     """Show the list. With arguments it adds them (`/shopping milk` works too)."""
     items = _command_items(update)
     if items:
-        await add_items(update, context, items, quiet=False)
+        await add_items(update, context, items)
     else:
         await send_list(update, context)
 
@@ -160,7 +207,7 @@ async def shopping_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 async def add_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     items = _command_items(update)
     if items:
-        await add_items(update, context, items, quiet=False)
+        await add_items(update, context, items)
     else:
         await prompts.ask(update, context, ASK_ADD, strings.SHOP_ASK_ADD)
 
@@ -172,21 +219,42 @@ async def answer_add(
     if not items:
         await prompts.ask(update, context, ASK_ADD, strings.SHOP_ASK_ADD)
         return
-    await add_items(update, context, items, quiet=False)
+    await add_items(update, context, items)
 
 
-async def on_topic_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """In a topic bound to the shopping list, every text message is added to the list."""
+async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """`+milk` adds and `-milk` removes, line by line, in any chat where the bot reads messages.
+
+    In a topic bound to the shopping list, lines without a prefix are added as well.
+    """
     message = update.effective_message
     chat = update.effective_chat
     if message is None or chat is None or not message.text:
         return
     ctx = get_ctx(context)
-    if FEATURE_NAME not in await ctx.bindings.features_for(chat.id, thread_id_of(message)):
+    add, remove, plain = parse_shortcuts(message.text)
+    if chat.type != "private" and FEATURE_NAME in await ctx.bindings.features_for(
+        chat.id, thread_id_of(message)
+    ):
+        add = add + plain
+    if not add and not remove:
         return
-    items = parse_items(message.text)
-    if items:
-        await add_items(update, context, items, quiet=True)
+
+    user = update.effective_user
+    if add:
+        await ctx.shopping.add(chat.id, add, user.id if user else None)
+    missing = await remove_items(update, context, remove) if remove else []
+
+    if missing:
+        await message.reply_text(
+            strings.SHOP_REMOVE_MISSING.format(items=html.escape(", ".join(missing))),
+            parse_mode=ParseMode.HTML,
+        )
+    else:
+        await _confirm(
+            message, strings.SHOP_ADDED.format(items=html.escape(", ".join(add or remove)))
+        )
+    await refresh_live_list(context, chat.id)
 
 
 async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -227,8 +295,8 @@ def register(app: Application) -> None:
     app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{CALLBACK_PREFIX}:"))
     app.add_handler(
         MessageHandler(
-            filters.TEXT & ~filters.COMMAND & filters.ChatType.GROUPS & filters.UpdateType.MESSAGE,
-            on_topic_text,
+            filters.TEXT & ~filters.COMMAND & filters.UpdateType.MESSAGE,
+            on_text,
         ),
         group=TEXT_HANDLER_GROUP,
     )
